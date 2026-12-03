@@ -13,6 +13,10 @@ import openpyxl
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+# The sheet's "Others" category is almost all PlayStation 5, so it shows as Gaming.
+CATEGORY_NAMES = {"Others": "Gaming"}
+
+
 def num(v):
     return round(float(v), 5) if isinstance(v, (int, float)) else 0
 
@@ -44,13 +48,13 @@ def measures(cells):
     return {"orders": int(o), "customers": int(c), "units": int(u), "gmv": g, "nmv": n}
 
 
-def zone_table(ws, title):
+def zone_table(ws, title, rename=False):
     """Tables 5, 6, 9, 10: one name column, then BLR / Outstation / No address blocks of 5."""
     top = find_row(ws, title)
     _, data = rows_after(ws, top + 2)
     out = []
     for row in data:
-        name = str(row[0]).strip()
+        name = CATEGORY_NAMES.get(str(row[0]).strip(), str(row[0]).strip()) if rename else str(row[0]).strip()
         blr = measures(row[1:6])
         out_ = measures(row[6:11])
         noaddr = measures(row[11:16]) if len(row) >= 16 else measures([0] * 5)
@@ -59,10 +63,12 @@ def zone_table(ws, title):
     return out
 
 
-def matrix(ws, title):
+def matrix(ws, title, rename=False):
     top = find_row(ws, title)
     head, data = rows_after(ws, top + 1)
     cols = [str(h).strip() for h in head[1:] if h is not None and str(h).strip() not in ("Total", "Ties?")]
+    if rename:
+        cols = [CATEGORY_NAMES.get(c, c) for c in cols]
     rows = []
     for row in data:
         rows.append({"city": str(row[0]).strip(), "values": [num(v) for v in row[1:1 + len(cols)]]})
@@ -131,12 +137,12 @@ def main():
         "noAddress": {k: no_addr[k] for k in ("orders", "customers", "units", "gmv", "nmv")} if no_addr else None,
         "states": states,
         "cities": cities,
-        "categories": zone_table(ws, "5. Category"),
+        "categories": zone_table(ws, "5. Category", rename=True),
         "brands": zone_table(ws, "6. Brand"),
         "sources": zone_table(ws, "9. Sale source"),
         "segments": zone_table(ws, "10. Customer segment"),
-        "cityCategoryNmv": matrix(ws, "7. City × category – NMV"),
-        "cityCategoryOrders": matrix(ws, "7. City × category – orders"),
+        "cityCategoryNmv": matrix(ws, "7. City × category – NMV", rename=True),
+        "cityCategoryOrders": matrix(ws, "7. City × category – orders", rename=True),
         "cityBrandNmv": matrix(ws, "8. City × brand (top 12 brands) – NMV"),
     }
 
