@@ -3,7 +3,7 @@
 export type HomeRole = "founder" | "admin" | "sales" | "revops" | "inventory" | "logistics" | "support" | "marketing";
 
 export type Workspace = {
-  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "support" | "assistant" | "admin";
+  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "support" | "assistant" | "admin";
   title: string;
   description: string;
   /** Shown when you hover the card: what you can do there, three short lines. */
@@ -67,6 +67,15 @@ export const WORKSPACES: Workspace[] = [
     brief: ["Bookings to net revenue to EBITDA", "Category, brand, hub and POC", "Collections, delivery and demos"],
     accent: "#0b1a4d",
     href: "/mis",
+    roles: ["founder", "admin"],
+  },
+  {
+    id: "monitor",
+    title: "Intelligent Sales Monitoring",
+    description: "Sales, margin and team, till November.",
+    brief: ["List price to EBITDA", "Category, channel, hub and CDE", "Click anything to look closer"],
+    accent: "#0b2a6f",
+    href: "/monitor",
     roles: ["founder", "admin"],
   },
   // The CX ticketing pilot, shown only when NEXT_PUBLIC_CX_PILOT=true.
