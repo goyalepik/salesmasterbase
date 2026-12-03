@@ -684,7 +684,6 @@ function MixView({ snap, onCity }: { snap: GeoSnapshot; onCity: (c: CityRow) => 
 function BuyView({ snap }: { snap: GeoSnapshot }) {
   const [key, setKey] = useState<"nmv" | "orders">("nmv");
   const src = zoneRows(snap.sources, key);
-  const segs = snap.segments.filter((s) => s.total.orders > 0);
   const blr = snap.zones.find((z) => /bengaluru|blr/i.test(z.name));
   const out = snap.zones.find((z) => /outstation/i.test(z.name));
   const baskets = [
@@ -696,7 +695,7 @@ function BuyView({ snap }: { snap: GeoSnapshot }) {
   const f = key === "nmv" ? lakhs : (v: number) => count(v);
 
   return (
-    <main className="geo-main is-three">
+    <main className="geo-main is-two-even">
       <section className="geo-card">
         <div className="geo-card-head">
           <div><h2>Where the sale came from</h2><p>Sale source, Bengaluru vs outstation</p></div>
@@ -706,34 +705,6 @@ function BuyView({ snap }: { snap: GeoSnapshot }) {
           </div>
         </div>
         <Butterfly rows={src} left="Bengaluru" right="Outstation" format={f} />
-      </section>
-
-      <section className="geo-card">
-        <div className="geo-card-head"><div><h2>Who buys</h2><p>Customer segment by zone, {key === "nmv" ? "NMV" : "orders"}</p></div></div>
-        <div className="geo-segs">
-          {(["blr", "out"] as const).map((zk) => {
-            const tot = segs.reduce((a, s) => a + s[zk][key], 0);
-            return (
-              <div key={zk} className="geo-segbox">
-                <h4>{zk === "blr" ? "Bengaluru" : "Outstation"}<span>{f(tot)}</span></h4>
-                <div className="geo-stack is-tall">
-                  {segs.map((s, i) => <i key={s.name} style={{ width: `${(s[zk][key] / (tot || 1)) * 100}%`, background: [INK, "#d93a26", "#c9c6bd"][i % 3] }} />)}
-                </div>
-                <div className="geo-stack-keys">
-                  {segs.map((s, i) => (
-                    <div key={s.name}>
-                      <span className="dot" style={{ background: [INK, "#d93a26", "#c9c6bd"][i % 3] }} />
-                      <span>{s.name}</span>
-                      <b>{pct(s[zk][key], tot)}</b>
-                      <em>{f(s[zk][key])}</em>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <p className="geo-quiet">B2B is {pct(segs.find((s) => /b2b/i.test(s.name))?.blr.nmv ?? 0, blr?.nmv ?? 1)} of Bengaluru NMV and {pct(segs.find((s) => /b2b/i.test(s.name))?.out.nmv ?? 0, out?.nmv ?? 1)} outstation.</p>
       </section>
 
       <section className="geo-card">
