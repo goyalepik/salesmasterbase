@@ -63,6 +63,15 @@ export async function currentActor(): Promise<Actor> {
   return { name: session.name, slackUserId: null, roles: serviceRolesFor(session.role) };
 }
 
+/**
+ * Founder pages (MIS, Sales Monitoring, Market Intel): the main access code whatever the role switch shows
+ * (the switch only changes the view), or a person whose personal code carries the Admin role.
+ */
+export async function canOpenFounderPages(): Promise<boolean> {
+  const session = await currentSession();
+  return session.kind === "admin" || (session.kind === "person" && session.role === "admin");
+}
+
 /** Admin pages (Settings): the main code, or a person with the Admin role. */
 export async function isAdmin(): Promise<boolean> {
   const session = await currentSession();

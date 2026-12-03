@@ -3,7 +3,7 @@
 export type HomeRole = "founder" | "admin" | "sales" | "revops" | "inventory" | "logistics" | "support" | "marketing";
 
 export type Workspace = {
-  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "support" | "assistant" | "admin";
+  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "geo" | "support" | "assistant" | "admin";
   title: string;
   description: string;
   /** Shown when you hover the card: what you can do there, three short lines. */
@@ -76,6 +76,15 @@ export const WORKSPACES: Workspace[] = [
     brief: ["List price to EBITDA", "Category, channel, hub and CDE", "Click anything to look closer"],
     accent: "#0b2a6f",
     href: "/monitor",
+    roles: ["founder", "admin"],
+  },
+  {
+    id: "geo",
+    title: "Sales Map",
+    description: "Where in India our sales come from.",
+    brief: ["Heatmap of India by state and city", "Tap a state or city to open it", "What sells where, and how they buy"],
+    accent: "#e3241b",
+    href: "/geo",
     roles: ["founder", "admin"],
   },
   // The CX ticketing pilot, shown only when NEXT_PUBLIC_CX_PILOT=true.

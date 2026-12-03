@@ -1,0 +1,25 @@
+import type { Metadata } from "next";
+import { Inter_Tight } from "next/font/google";
+import { loadGeo } from "@/features/geo/storage";
+import { GeoApp } from "@/features/geo/ui/geo-app";
+import { FoundersOnly } from "@/components/founders-only";
+import { canOpenFounderPages } from "@/lib/ops-ui/actor";
+import "@/features/geo/geo.css";
+
+const sans = Inter_Tight({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-geo" });
+
+export const metadata: Metadata = { title: "Sales Map · EPIK" };
+export const dynamic = "force-dynamic";
+
+// Sales Map: where in India the month's sales came from, by state and city. Founders and admins only.
+export default async function GeoPage() {
+  if (!(await canOpenFounderPages())) return <FoundersOnly title="Sales Map" />;
+  const { snap, problem } = await loadGeo();
+  return (
+    <div className={sans.variable}>
+      {snap ? <GeoApp snap={snap} /> : (
+        <div className="geo"><div className="geo-missing"><h1>Sales Map</h1><p>{problem}</p></div></div>
+      )}
+    </div>
+  );
+}

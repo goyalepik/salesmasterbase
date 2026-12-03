@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { loadIsm } from "@/features/ism/storage";
 import { IsmApp } from "@/features/ism/ui/app";
-import { isAdmin } from "@/lib/ops-ui/actor";
+import { FoundersOnly } from "@/components/founders-only";
+import { canOpenFounderPages } from "@/lib/ops-ui/actor";
 import "@/features/ism/ism.css";
 
 const sans = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 // Intelligent Sales Monitoring: November 2026 for founders and investors. Admins only: it holds margins, costs and EBITDA.
 export default async function MonitorPage() {
-  if (!(await isAdmin())) redirect("/");
+  if (!(await canOpenFounderPages())) return <FoundersOnly title="Intelligent Sales Monitoring" />;
   const { snap, problem } = await loadIsm();
   return (
     <div className={`${sans.variable} ${mono.variable} ${serif.variable}`}>
