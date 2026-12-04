@@ -14,7 +14,7 @@ const EMPTY = "#e7e5df";
 const INK = "#111111";
 const TIER_COLORS = ["#111111", "#d93a26", "#f2a493"];
 
-type Tab = "map" | "mix" | "buy";
+type Tab = "map" | "mix";
 type Sel = { kind: "state"; name: string } | { kind: "city"; name: string; state: string } | null;
 type Tip = { title: string; lines: [string, string][]; foot?: string } | null;
 
@@ -83,7 +83,7 @@ export function GeoApp({ snap }: { snap: GeoSnapshot }) {
           <span className="geo-month">{snap.month}</span>
         </div>
         <nav className="geo-tabs" aria-label="Views">
-          {([["map", "Map"], ["mix", "What sells where"], ["buy", "How they buy"]] as [Tab, string][]).map(([id, label]) => (
+          {([["map", "Map"], ["mix", "What sells where"]] as [Tab, string][]).map(([id, label]) => (
             <button key={id} className={tab === id ? "is-on" : ""} onClick={() => setTab(id)}>{label}</button>
           ))}
         </nav>
@@ -109,10 +109,8 @@ export function GeoApp({ snap }: { snap: GeoSnapshot }) {
             )}
           </aside>
         </main>
-      ) : tab === "mix" ? (
-        <MixView key="mix" snap={snap} onCity={openCity} />
       ) : (
-        <BuyView key="buy" snap={snap} />
+        <MixView key="mix" snap={snap} onCity={openCity} />
       )}
 
       <footer className="geo-foot">
@@ -678,57 +676,3 @@ function MixView({ snap, onCity }: { snap: GeoSnapshot; onCity: (c: CityRow) => 
     </main>
   );
 }
-
-/* ---------------------------------------------------------------- How they buy */
-
-function BuyView({ snap }: { snap: GeoSnapshot }) {
-  const [key, setKey] = useState<"nmv" | "orders">("nmv");
-  const src = zoneRows(snap.sources, key);
-  const blr = snap.zones.find((z) => /bengaluru|blr/i.test(z.name));
-  const out = snap.zones.find((z) => /outstation/i.test(z.name));
-  const baskets = [
-    ...(blr ? [{ name: "Bengaluru", m: blr as Measures }] : []),
-    ...(out ? [{ name: "Outstation", m: out as Measures }] : []),
-    ...snap.tiers.map((t) => ({ name: t.name.replace(" (metros)", ""), m: t as Measures })),
-  ];
-  const maxAov = Math.max(...baskets.map((b) => aov(b.m)), 1);
-  const f = key === "nmv" ? lakhs : (v: number) => count(v);
-
-  return (
-    <main className="geo-main is-two-even">
-      <section className="geo-card">
-        <div className="geo-card-head">
-          <div><h2>Where the sale came from</h2><p>Sale source, Bengaluru vs outstation</p></div>
-          <div className="geo-seg is-small">
-            <button className={key === "nmv" ? "is-on" : ""} onClick={() => setKey("nmv")}>₹ value</button>
-            <button className={key === "orders" ? "is-on" : ""} onClick={() => setKey("orders")}>Orders</button>
-          </div>
-        </div>
-        <Butterfly rows={src} left="Bengaluru" right="Outstation" format={f} />
-      </section>
-
-      <section className="geo-card">
-        <div className="geo-card-head"><div><h2>Basket size</h2><p>Average order value and discount</p></div></div>
-        <div className="geo-baskets">
-          {baskets.map((b, i) => {
-            const disc = b.m.gmv ? (b.m.gmv - b.m.nmv) / b.m.gmv : 0;
-            return (
-              <div key={b.name} className={`geo-basket ${i === 2 ? "is-gap" : ""}`}>
-                <span className="name">{b.name}</span>
-                <span className="bar"><i style={{ width: `${(aov(b.m) / maxAov) * 100}%`, background: i < 2 ? (i === 0 ? INK : "#d93a26") : TIER_COLORS[i - 2] }} /></span>
-                <b>{rupees(aov(b.m))}</b>
-                <small>{(disc * 100).toFixed(1)}% off · {count(b.m.orders)} orders</small>
-              </div>
-            );
-          })}
-        </div>
-        <div className="geo-big-note">
-          <p className="geo-eyebrow">Whole month</p>
-          <p className="geo-big is-mid">{rupees(aov(snap.totals))}</p>
-          <p className="geo-sub">average order · {pct(snap.totals.discount, snap.totals.gmv, 1)} average discount on GMV of {lakhs(snap.totals.gmv)}</p>
-        </div>
-      </section>
-    </main>
-  );
-}
-
