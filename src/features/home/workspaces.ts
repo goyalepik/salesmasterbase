@@ -3,7 +3,7 @@
 export type HomeRole = "founder" | "admin" | "sales" | "revops" | "inventory" | "logistics" | "support" | "marketing";
 
 export type Workspace = {
-  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "geo" | "support" | "assistant" | "admin";
+  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "market" | "geo" | "support" | "assistant" | "admin";
   title: string;
   description: string;
   /** Shown when you hover the card: what you can do there, three short lines. */
@@ -76,6 +76,15 @@ export const WORKSPACES: Workspace[] = [
     brief: ["List price to EBITDA", "Category, channel, hub and CDE", "Click anything to look closer"],
     accent: "#0b2a6f",
     href: "/monitor",
+    roles: ["founder", "admin"],
+  },
+  {
+    id: "market",
+    title: "Market Intel",
+    description: "Which categories EPIK Life should sell, every number cited.",
+    brief: ["37 categories scored for profit", "Evidence, brands and best sellers", "Ask anything about the research"],
+    accent: "#c96442",
+    href: "/market",
     roles: ["founder", "admin"],
   },
   {
