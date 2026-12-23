@@ -1,0 +1,44 @@
+/* Open call rate: Market Intel and Price Difference looks (market.css, prices.css) plus day bars, to-do list and call log. */
+.cr .is-lower { background: var(--lower); }
+.cr .is-higher { background: var(--higher); }
+.cr .pd-gap.is-higher { background: none; }
+.cr-key { display: flex; align-items: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cr-key .pd-dot:not(:first-child) { margin-left: 12px; }
+.cr-bars { position: relative; display: flex; align-items: stretch; gap: 2px; height: 100%; min-height: 210px; }
+.cr .cr-bars button { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; }
+.cr-bar { display: flex; flex: 1; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line-2); }
+.cr-bar > span { display: flex; flex-direction: column; gap: 1px; width: 100%; max-width: 26px; border-radius: 3px 3px 0 0; overflow: hidden; transition: opacity 0.12s; }
+.cr-bar i { flex-basis: 0; min-height: 1px; }
+.cr-bars:hover button:not(.is-on) .cr-bar > span { opacity: 0.5; }
+.cr-bars small { height: 20px; padding-top: 5px; font-size: 11px; line-height: 1.2; color: var(--muted); white-space: nowrap; }
+.cr-todo { display: flex; flex-direction: column; margin: 0 -10px; }
+.cr .cr-todo button { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 13px 10px; border-radius: 10px; }
+.cr .cr-todo button:hover { background: var(--soft); }
+.cr-todo b { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.cr-todo span { font-weight: 500; color: var(--ink); line-height: 1.4; }
+.cr-todo small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.cr-why { display: flex; flex-direction: column; gap: 13px; }
+.cr-why li { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 13px; }
+.cr-why b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cr-why li > i { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--soft); }
+.cr-why i i { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--higher); }
+.cr .pd-list .cr-line { grid-template-columns: minmax(0, 1fr) auto; }
+.cr-line b { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.cr .cr-save { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line-2); border-radius: 9px; font-size: 12.5px; font-weight: 500; color: var(--ink); white-space: nowrap; background: var(--card); }
+.cr .cr-save:hover { background: var(--soft); }
+.cr-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.cr .mi-table-card .mi-card-head { align-items: center; }
+.cr .cr-wide { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.cr-rate { display: inline-grid; grid-template-columns: 64px 36px; align-items: center; gap: 8px; }
+.cr-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+.cr-kpis { margin-bottom: 14px; }
+.cr-brief { margin: 4px 0 0; font-size: 13.5px; }
+.cr-h3 { margin: 6px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.cr .cr-call { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; padding: 9px 16px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+.cr-log { display: flex; flex-direction: column; }
+.cr-log li { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cr-log li > i { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; }
+.cr-log b { font-weight: 500; color: var(--ink); }
+.cr-log small { display: block; font-size: 12px; color: var(--muted); }
+@media (max-width: 1100px) { .cr-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .cr-bars small.is-odd { visibility: hidden; } .cr .mi-table-card .mi-card-head { flex-direction: column; align-items: flex-start; } }

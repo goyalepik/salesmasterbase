@@ -3,7 +3,7 @@
 export type HomeRole = "founder" | "admin" | "sales" | "revops" | "inventory" | "logistics" | "support" | "marketing";
 
 export type Workspace = {
-  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "market" | "geo" | "support" | "assistant" | "admin";
+  id: "ops" | "hq" | "ims" | "tracker" | "insights" | "mis" | "monitor" | "market" | "posthog" | "prices" | "calls" | "geo" | "support" | "assistant" | "admin";
   title: string;
   description: string;
   /** Shown when you hover the card: what you can do there, three short lines. */
@@ -85,6 +85,33 @@ export const WORKSPACES: Workspace[] = [
     brief: ["37 categories scored for profit", "Evidence, brands and best sellers", "Ask anything about the research"],
     accent: "#c96442",
     href: "/market",
+    roles: ["founder", "admin"],
+  },
+  {
+    id: "posthog",
+    title: "PostHog Analysis",
+    description: "Where website shoppers drop off, and what they want.",
+    brief: ["Visited, added to cart, bought", "What shoppers search for", "How video calls end"],
+    accent: "#1d4aff",
+    href: "/posthog",
+    roles: ["founder", "admin"],
+  },
+  {
+    id: "prices",
+    title: "Price Difference Analysis",
+    description: "EPIK's prices next to other shops, product by product.",
+    brief: ["Where EPIK is cheaper or costs more", "Amazon, Flipkart, Vijay Sales, brand stores", "Tap a product for every price"],
+    accent: "#c2410c",
+    href: "/prices",
+    roles: ["founder", "admin"],
+  },
+  {
+    id: "calls",
+    title: "Open call rate for KAUSTABH",
+    description: "How many call requests were answered, and who to call back.",
+    brief: ["Requests, answered and missed", "People still waiting for a call", "Products with nobody to answer"],
+    accent: "#2647d8",
+    href: "/call-rate",
     roles: ["founder", "admin"],
   },
   {

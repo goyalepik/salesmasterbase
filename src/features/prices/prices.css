@@ -1,0 +1,85 @@
+/* Price Difference Analysis: Market Intel's look (market.css) plus the skyline, shop bars and product panel. */
+.mi.pd { --lower: #2647d8; --higher: #c2410c; --level: #b4b4bd; height: auto; min-height: 100vh; color-scheme: light; font-variant-ligatures: no-contextual; }
+.pd .mi-main, .pd .mi-card-body { overflow: visible; }
+.pd .mi-page { height: auto; }
+.pd dl { margin: 0; }
+.pd .mi-seg { scrollbar-width: none; }
+.pd-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pd-hero { grid-column: span 2; }
+.pd-all { grid-column: 1 / -1; }
+.pd-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+.pd .is-lower.pd-dot, .pd-split .is-lower, .pd-sides-t .is-lower, .pd-sky-box .is-lower > i { background: var(--lower); }
+.pd .is-higher.pd-dot, .pd-split .is-higher, .pd-sides-t .is-higher, .pd-sky-box .is-higher > i { background: var(--higher); }
+.pd-split .is-same, .pd-sides-t .is-same, .pd-sky-box .is-same > i { background: var(--level); }
+.pd-gap { font-weight: 600; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.pd .pd-gap.is-lower { color: var(--lower); }
+.pd .pd-gap.is-higher { color: var(--higher); }
+
+.pd-sky { display: grid; grid-template-columns: 42px minmax(0, 1fr); height: 100%; min-height: 268px; }
+.pd-sky-y { display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; color: var(--muted); line-height: 1; }
+.pd-sky-box { position: relative; display: flex; justify-content: center; cursor: pointer; background: linear-gradient(var(--line-2), var(--line-2)) center / 100% 1px no-repeat; }
+.pd-sky-box > i { position: relative; flex: 1 1 0; min-width: 0; max-width: 34px; transition: opacity 0.12s; }
+.pd-sky-box > i > i { position: absolute; left: min(1px, 14%); right: min(1px, 14%); }
+.pd-sky-box > .is-lower > i, .pd-sky-box > .is-same > i { top: 50%; border-radius: 0 0 3px 3px; }
+.pd-sky-box > .is-higher > i { bottom: 50%; border-radius: 3px 3px 0 0; }
+.pd-sky-box:hover > i:not(.is-on) { opacity: 0.45; }
+.pd .pd-tip { transform: translateX(-50%); z-index: 5; max-width: 270px; pointer-events: none; }
+.pd-tip strong { margin-top: 3px; font-size: 16px; color: #fff; }
+
+.pd-stores, .pd-sides, .pd-list { display: flex; flex-direction: column; }
+.pd .pd-stores button { display: grid; gap: 6px; width: 100%; padding: 11px 10px; border-radius: 10px; }
+.pd .pd-stores button:hover, .pd .pd-stores button[aria-pressed="true"], .pd .pd-sides button:hover, .pd .pd-sides button[aria-pressed="true"], .pd .pd-list button:hover { background: var(--soft); }
+.pd-stores, .pd-sides, .pd-list { margin: 0 -10px; }
+.pd-stores button > span:first-child, .pd-stores-n { display: flex; justify-content: space-between; align-items: baseline; }
+.pd-stores b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.pd-stores small { font-size: 11.5px; color: var(--muted); }
+.pd-split { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.pd-split i { min-width: 3px; }
+
+.pd .pd-sides button { display: grid; grid-template-columns: 92px minmax(0, 1fr) 52px; align-items: center; gap: 10px; width: 100%; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; }
+.pd-sides-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-sides-t { position: relative; height: 10px; background: linear-gradient(var(--line-2), var(--line-2)) center / 1px 100% no-repeat; }
+.pd-sides-t i { position: absolute; top: 1px; bottom: 1px; min-width: 2px; border-radius: 3px; }
+.pd-sides b { font-weight: 600; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.pd .pd-list button { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; padding: 7px 10px; border-radius: 10px; }
+.pd-photo { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 9px; background: #fff; overflow: hidden; }
+.pd-photo img { width: 100%; height: 100%; object-fit: contain; }
+.pd-photo.is-big { flex: none; width: 104px; height: 104px; border-radius: 14px; }
+
+.pd-all .mi-card-head { align-items: center; }
+.pd .mi-table td small { margin-left: 2px; }
+.pd .mi-table .mi-td-name { max-width: 420px; }
+.pd .mi-table .mi-td-name > span { overflow: hidden; text-overflow: ellipsis; }
+.pd-none { color: var(--faint); }
+.pd .pd-more { padding: 12px 16px; }
+
+.pd-panel h2 { line-height: 1.35; }
+.pd-panel-top { display: flex; align-items: center; gap: 16px; }
+.pd-panel-top p { margin: 4px 0 0; font-size: 13.5px; }
+.pd-big { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; color: var(--ink); }
+.pd-big.is-lower { color: var(--lower); }
+.pd-big.is-higher { color: var(--higher); }
+.pd-shops { display: flex; flex-direction: column; gap: 4px; }
+.pd-shops a { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; padding: 8px 0; text-decoration: none; }
+.pd-shops a > span { display: inline-flex; align-items: center; gap: 4px; }
+.pd-shops a:hover > span { color: var(--accent); }
+.pd-shops small { font-size: 11px; color: var(--muted); }
+.pd-shops b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pd-shops i { grid-column: 1 / -1; height: 8px; border-radius: 0 4px 4px 0; background: var(--level); }
+.pd-shops .is-epik i { background: var(--ink); }
+.pd-shops .is-epik span { font-weight: 600; color: var(--ink); }
+
+@media (max-width: 1100px), (max-height: 620px) {
+  .pd-grid { grid-template-columns: minmax(0, 1fr); }
+  .pd-hero .mi-card-body { height: 300px; }
+  .pd-hero { grid-column: auto; }
+  .pd .mi-table-card .mi-card-body { overflow: visible; }
+  .pd .mi-table-wrap { max-height: none; overflow-x: auto; }
+}
+@media (max-width: 640px) {
+  .pd .mi-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pd .mi-head-tools, .pd .mi-search { width: 100%; box-sizing: border-box; min-width: 0; }
+  .pd-all .mi-card-head { flex-direction: column; align-items: flex-start; }
+  .pd .mi-table .mi-td-name { max-width: 210px; }
+}
