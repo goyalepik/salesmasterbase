@@ -76,3 +76,21 @@ export function brief(r: Row): string {
   if (r.mrp && r.rival.price > r.mrp) return `${lead} That is above the MRP shown on EPIK, so check if EPIK's MRP is out of date.`;
   return others > 1 && r.offers.every((o) => r.price < o.price * (1 - SAME)) ? `${lead} It is the lowest of all ${others + 1} shops.` : lead;
 }
+
+/** Plain sentences about a group of products. */
+export function findings(rows: Row[]): string[] {
+  const out: string[] = [], up = rows.filter((r) => r.side === "higher"), down = rows.filter((r) => r.side === "lower");
+  const name = (r: Row) => [r.name, r.size].filter(Boolean).join(", ");
+  if (up.length) {
+    const worst = up.reduce((a, b) => (b.gap > a.gap ? b : a)), seen = up.reduce((a, b) => (b.viewers > a.viewers ? b : a));
+    out.push(`Biggest gap: ${name(worst)}, ${rupees(worst.diff)} more than ${storeName(worst.rival.store)}.`);
+    if (seen.viewers) out.push(`Fix first: ${name(seen)}. ${seen.viewers.toLocaleString("en-IN")} people opened it in 30 days and it costs ${rupees(seen.diff)} more.`);
+    const full = up.filter((r) => r.mrp && r.price >= r.mrp).length;
+    if (full) out.push(`${full} of the ${up.length} that cost more ${full === 1 ? "is" : "are"} still at full MRP.`);
+  }
+  if (down.length) {
+    const best = down.reduce((a, b) => (b.viewers > a.viewers ? b : a));
+    if (best.viewers) out.push(`Good for ads: ${name(best)}. ${rupees(-best.diff)} cheaper, and ${best.viewers.toLocaleString("en-IN")} people opened it.`);
+  }
+  return out;
+}

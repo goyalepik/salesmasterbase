@@ -3,7 +3,10 @@ import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { EpikLogo } from "@/features/brand/epik-logo";
 import { PERIODS, comparable, dayLabel, dropInsights, duration, fair, foundNothing, fullDays, int, lookedNotAdded, lost, pct, rate, shortName, voiceInsights, type Analysis, type Day, type Period, type Reason, type Split, type Step } from "../domain";
+import type { Look } from "../drill";
 import type { Loaded } from "../load";
+import type { FunnelId } from "../queries";
+import { DrillHost, Tap } from "./drill";
 
 // Same look as Market Intel (its market.css is loaded on this page too), so the two read as one product.
 
@@ -29,14 +32,17 @@ const Findings = ({ lines }: { lines: string[] }) => (
   <Card title="What this tells us" className="ph-find">{lines.length ? <ol className="mi-calls">{lines.map((l) => <li key={l}>{l}</li>)}</ol> : <p className="mi-empty">Not enough data in these days.</p>}</Card>
 );
 
-function Bars({ rows, empty, tone = "var(--accent)" }: { rows: Reason[]; empty: string; tone?: string }) {
+function Bars({ rows, empty, kind, tone = "var(--accent)" }: { rows: Pick<Reason, "label" | "times">[]; empty: string; kind: "call" | "pay" | "search" | "nothing"; tone?: string }) {
   const max = Math.max(1, ...rows.map((r) => r.times));
   if (!rows.length) return <p className="mi-empty">{empty}</p>;
-  return <ul className="mi-bars ph-bars">{rows.map((r) => <li key={r.label}><span className="mi-bars-l" title={r.label}>{r.label}</span><span className="mi-bars-t"><i style={{ width: `${(r.times / max) * 100}%`, background: tone }} /></span><b>{int(r.times)}</b></li>)}</ul>;
+  return <ul className="mi-bars ph-bars">{rows.map((r) => <li key={r.label}><Tap title={kind === "search" ? `Searched “${r.label}”` : kind === "nothing" ? `No results for “${r.label}”` : r.label} look={{ kind, key: r.label }}><span className="mi-bars-l" title={r.label}>{r.label}</span><span className="mi-bars-t"><i style={{ width: `${(r.times / max) * 100}%`, background: tone }} /></span><b>{int(r.times)}</b></Tap></li>)}</ul>;
 }
 
 /** Big steps side by side, with the share lost between them. */
-function Steps({ steps, before }: { steps: Step[]; before?: Step[] }) {
+/** The panel counts everyone; the funnel only counts people who did the steps in order. Say both numbers. */
+const DID = (s: Step, first: boolean) => (first ? "" : `The funnel shows ${int(s.people)}, because it only counts people who did every step before this one, in order.`);
+const LEFT = (from: Step, to: Step) => `They did not do the next step at any time in these days. The funnel shows ${int(from.people - to.people)}, because it only counts people who did the steps in order.`;
+function Steps({ steps, before, id }: { steps: Step[]; before?: Step[]; id: FunnelId }) {
   const compare = before && comparable(steps[0].people, before[0].people);
   return (
     <ol className="ph-steps">
@@ -44,12 +50,12 @@ function Steps({ steps, before }: { steps: Step[]; before?: Step[] }) {
         const prev = steps[i - 1];
         return (
           <li key={s.label}>
-            {prev ? <div className="ph-lost"><b>{lost(prev.people, s.people)}</b><span>left</span></div> : null}
-            <div className="ph-step">
+            {prev ? <Tap className="ph-lost" title={`${prev.label}, then left`} look={{ kind: "left", key: id, step: i - 1 }} say={LEFT(prev, s)}><b>{lost(prev.people, s.people)}</b><span>left</span></Tap> : null}
+            <Tap className="ph-step" title={s.label} look={{ kind: "did", key: id, step: i }} say={DID(s, i === 0)}>
               <span>{s.label}</span><strong>{int(s.people)}</strong>
               <small>{prev ? `${pct(rate(s.people, prev.people))} of ${prev.label.toLowerCase()}` : "people"}{compare ? ` · was ${int(before[i].people)}` : ""}</small>
               <i className="mi-meter"><i style={{ width: `${(rate(s.people, steps[0].people) ?? 0) * 100}%` }} /></i>
-            </div>
+            </Tap>
           </li>
         );
       })}
@@ -63,18 +69,18 @@ function PerDay({ days, link }: { days: Day[]; link: string }) {
   return (
     <div className="ph-days">
       <div className="ph-days-head"><b>Visitors who added to cart, by day</b><span>highest {pct(max)}</span><Check to={link} what="visitors by day" /></div>
-      <div className="ph-days-bars" role="img" aria-label={`Share of visitors who added to cart each day, highest ${pct(max)}`}>
-        {days.map((d, i) => <span key={d.day} title={`${dayLabel(d.day)}: ${int(d.carted)} of ${int(d.visited)} visitors (${pct(rates[i])})`}><i style={{ height: `${(rates[i] / max) * 100}%` }} /></span>)}
+      <div className="ph-days-bars">
+        {days.map((d, i) => <Tap key={d.day} title={`Visitors on ${dayLabel(d.day)}`} look={{ kind: "day", key: d.day.slice(0, 10) }} say={`${int(d.carted)} of them (${pct(rates[i])}) added to cart.`} label={`${dayLabel(d.day)}: ${int(d.carted)} of ${int(d.visited)} visitors (${pct(rates[i])})`}><i style={{ height: `${(rates[i] / max) * 100}%` }} /></Tap>)}
       </div>
       <div className="ph-days-axis"><span>{dayLabel(days[0].day)}</span><span>{dayLabel(days[days.length - 1].day)}</span></div>
     </div>
   );
 }
 
-function Splits({ rows, first }: { rows: Split[]; first: string }) {
+function Splits({ rows, first, kind }: { rows: Split[]; first: string; kind: "source" | "device" }) {
   return (
     <table className="mi-table ph-table"><thead><tr><th>{first}</th><th>Visited</th><th>Added</th><th>Bought</th></tr></thead>
-      <tbody>{rows.map((s) => <tr key={s.name}><td className="mi-td-name">{s.name}</td><td>{int(s.visited)}</td><td>{int(s.carted)} <small>{pct(rate(s.carted, s.visited))}</small></td><td>{int(s.bought)}</td></tr>)}</tbody></table>
+      <tbody>{rows.map((s) => <tr key={s.name}><td className="mi-td-name"><Tap title={s.name} look={{ kind, key: s.name }} say={`${int(s.carted)} added to cart and ${int(s.bought)} bought.`}>{s.name}</Tap></td><td>{int(s.visited)}</td><td>{int(s.carted)} <small>{pct(rate(s.carted, s.visited))}</small></td><td>{int(s.bought)}</td></tr>)}</tbody></table>
   );
 }
 
@@ -82,18 +88,18 @@ function DropOff({ a }: { a: Analysis }) {
   const looked = lookedNotAdded(a.products, 5), first = a.checkout[0].people;
   return (
     <div className="mi-grid ph-grid">
-      <Card title="Visited to bought" sub="Each person once, steps in order, within 14 days." link={a.links.main} className="ph-hero"><Steps steps={a.main} before={a.before} /><PerDay days={a.daily} link={a.links.daily} /></Card>
+      <Card title="Visited to bought" sub="Each person once, steps in order, within 14 days." link={a.links.main} className="ph-hero"><Steps id="main" steps={a.main} before={a.before} /><PerDay days={a.daily} link={a.links.daily} /></Card>
       <Card title="EPIK Live checkout" sub="Where people stop after Buy now." link={a.links.checkout}>
-        <ul className="ph-stack">{a.checkout.map((s, i) => <li key={s.label}><div><span>{s.label}</span><b>{int(s.people)}</b><small>{i ? `${lost(a.checkout[i - 1].people, s.people)} left` : "people"}</small></div><i className="mi-meter"><i style={{ width: `${(rate(s.people, first) ?? 0) * 100}%` }} /></i></li>)}</ul>
+        <ul className="ph-stack">{a.checkout.map((s, i) => <li key={s.label}><Tap title={i ? `${a.checkout[i - 1].label}, then left` : s.label} look={i ? { kind: "left", key: "checkout", step: i - 1 } : { kind: "did", key: "checkout", step: 0 }} say={i ? LEFT(a.checkout[i - 1], s) : DID(s, true)}><div><span>{s.label}</span><b>{int(s.people)}</b><small>{i ? `${lost(a.checkout[i - 1].people, s.people)} left` : "people"}</small></div><i className="mi-meter"><i style={{ width: `${(rate(s.people, first) ?? 0) * 100}%` }} /></i></Tap></li>)}</ul>
         {a.checkout[3].people ? <p className="mi-note">Usual time from pressing pay to paid: {duration(a.checkout[3].seconds)}.</p> : null}
       </Card>
       <Findings lines={dropInsights(a)} />
       <Card title="Where they come from" sub="Counted from the first landing page." link={a.links.source}>
-        <Splits rows={fair(a.sources).slice(0, 4)} first="Source" />
+        <Splits rows={fair(a.sources).slice(0, 4)} first="Source" kind="source" />
       </Card>
-      <Card title="What they use" sub="Counted from the first landing page." link={a.links.device}><Splits rows={fair(a.devices).slice(0, 3)} first="Device" /></Card>
+      <Card title="What they use" sub="Counted from the first landing page." link={a.links.device}><Splits rows={fair(a.devices).slice(0, 3)} first="Device" kind="device" /></Card>
       <Card title="Opened a lot, added little" sub="Fewer adds than the average product." link={a.links.products}>
-        {looked.length ? <table className="mi-table ph-table is-wide"><thead><tr><th>Product</th><th>Opened</th><th>Added</th></tr></thead><tbody>{looked.map((p) => <tr key={p.name}><td title={p.name}>{shortName(p.name)}</td><td>{int(p.opened)}</td><td>{int(p.added)} <small>{pct(rate(p.added, p.opened))}</small></td></tr>)}</tbody></table> : <p className="mi-empty">No product stands out.</p>}
+        {looked.length ? <table className="mi-table ph-table is-wide"><thead><tr><th>Product</th><th>Opened</th><th>Added</th></tr></thead><tbody>{looked.map((p) => <tr key={p.name}><td title={p.name}><Tap title={p.name} look={{ kind: "product", key: p.name }} say={`${int(p.added)} of them added it.`}>{shortName(p.name)}</Tap></td><td>{int(p.opened)}</td><td>{int(p.added)} <small>{pct(rate(p.added, p.opened))}</small></td></tr>)}</tbody></table> : <p className="mi-empty">No product stands out.</p>}
       </Card>
     </div>
   );
@@ -101,15 +107,15 @@ function DropOff({ a }: { a: Analysis }) {
 
 function Transcripts({ a }: { a: Analysis }) {
   const o = a.outcomes;
-  const facts: [string, string][] = [["Usual call", o.minutes === null ? "–" : `${o.minutes.toFixed(1)} min`], ["Nobody was free", `${int(o.nobodyFree)} times`], ["Rating", o.stars === null ? "–" : `${o.stars.toFixed(1)} of 5`], ["Ratings given", int(o.reviews)]];
+  const facts: [string, string, Look?][] = [["Usual call", o.minutes === null ? "–" : `${o.minutes.toFixed(1)} min`], ["Nobody was free", `${int(o.nobodyFree)} times`, { kind: "free", key: "" }], ["Rating", o.stars === null ? "–" : `${o.stars.toFixed(1)} of 5`], ["Ratings given", int(o.reviews)]];
   return (
     <div className="mi-grid ph-grid">
-      <Card title="Tapped call to answered" sub="Each person once, steps in order, within 14 days." link={a.links.calls} className="ph-hero"><Steps steps={a.calls} /><dl className="ph-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Card>
-      <Card title="Why calls do not happen" sub="Number of times." link={a.links.outcomes}><Bars rows={o.callWhy.slice(0, 6)} empty="No failed calls." tone="#c2410c" /></Card>
+      <Card title="Tapped call to answered" sub="Each person once, steps in order, within 14 days." link={a.links.calls} className="ph-hero"><Steps id="calls" steps={a.calls} /><dl className="ph-facts">{facts.map(([k, v, look]) => <div key={k}><dt>{k}</dt><dd>{look ? <Tap title={k} look={look}>{v}</Tap> : v}</dd></div>)}</dl></Card>
+      <Card title="Why calls do not happen" sub="Number of times." link={a.links.outcomes}><Bars kind="call" rows={o.callWhy.slice(0, 6)} empty="No failed calls." tone="#c2410c" /></Card>
       <Findings lines={voiceInsights(a)} />
-      <Card title="What they search for" sub="People who pressed search." link={a.links.searches}><Bars rows={a.searches.slice(0, 6).map((s) => ({ label: s.words, times: s.people }))} empty="No searches in these days." /></Card>
-      <Card title="Searched and found nothing" sub="People who saw “no results”." link={a.links.searches}><Bars rows={foundNothing(a.searches, 6).map((s) => ({ label: s.words, times: s.nothing }))} empty="Nothing stands out." tone="#c2410c" /></Card>
-      <Card title="Why payments fail" sub="Number of times." link={a.links.outcomes}><Bars rows={o.payWhy.slice(0, 5)} empty="No failed payments seen." tone="#c2410c" /></Card>
+      <Card title="What they search for" sub="People who pressed search." link={a.links.searches}><Bars kind="search" rows={a.searches.slice(0, 6).map((s) => ({ label: s.words, times: s.people }))} empty="No searches in these days." /></Card>
+      <Card title="Searched and found nothing" sub="People who saw “no results”." link={a.links.searches}><Bars kind="nothing" rows={foundNothing(a.searches, 6).map((s) => ({ label: s.words, times: s.nothing }))} empty="Nothing stands out." tone="#c2410c" /></Card>
+      <Card title="Why payments fail" sub="Number of times." link={a.links.outcomes}><Bars kind="pay" rows={o.payWhy.slice(0, 5)} empty="No failed payments seen." tone="#c2410c" /></Card>
     </div>
   );
 }
@@ -138,8 +144,8 @@ export function PostHogApp({ loaded, tab, days }: { loaded: Loaded; tab: Tab; da
               <div className="mi-head-right"><span className="mi-edition">{dayLabel(d.from)} to {dayLabel(d.to)}</span><nav className="mi-seg ph-seg" aria-label="Period">{PERIODS.map((p) => <Link key={p} href={href(tab, p)} aria-current={p === days ? "true" : undefined}>{p} days</Link>)}</nav></div>
             </header>
             {problem ? <p className="ph-problem" role="status">{problem} Showing numbers read at {time}.</p> : null}
-            {tab === "dropoff" ? <DropOff a={a} /> : <Transcripts a={a} />}
-            <p className="mi-note">{tab === "dropoff" ? "Bought means an online payment PostHog saw. Cash on delivery and orders taken by CDEs are not in it, so real sales are higher. " : "PostHog does not store the words spoken on calls. "}Every PostHog link opens the same numbers in PostHog.</p>
+            <DrillHost key={`${tab}${days}`} days={days} period={`${dayLabel(d.from)} to ${dayLabel(d.to)}`}>{tab === "dropoff" ? <DropOff a={a} /> : <Transcripts a={a} />}</DrillHost>
+            <p className="mi-note">Tap any bar, step or name to see who, where and when. {tab === "dropoff" ? "Bought means an online payment PostHog saw. Cash on delivery and orders taken by CDEs are not in it, so real sales are higher. " : "PostHog does not store the words spoken on calls. "}Every PostHog link opens the same numbers in PostHog.</p>
           </div>
         ) : <div className="mi-missing"><h1>PostHog Analysis</h1><p>{problem}</p></div>}
       </main>

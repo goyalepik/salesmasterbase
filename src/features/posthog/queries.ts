@@ -79,7 +79,45 @@ GROUP BY event, why ORDER BY times DESC, event, why LIMIT 500`);
 /** Opens this exact question in PostHog (the person needs their own PostHog login). */
 export function posthogLink(host: string, project: string, query: Query): string {
   const base = `${host}/project/${encodeURIComponent(project)}`;
+  // The SQL page takes plain text, so the values are written in, with quotes escaped.
+  const plain = (v: string) => `'${v.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`, values = (query.values ?? {}) as Record<string, string | string[]>;
+  const written = String(query.query).replace(/\{(\w+)\}/g, (all, name: string) => { const v = values[name]; return v === undefined ? all : Array.isArray(v) ? `(${v.map(plain).join(", ")})` : plain(v); });
   return query.kind === "HogQLQuery"
-    ? `${base}/sql?open_query=${encodeURIComponent(String(query.query))}`
+    ? `${base}/sql?open_query=${encodeURIComponent(written)}`
     : `${base}/insights/new#q=${encodeURIComponent(JSON.stringify({ kind: "InsightVizNode", source: query }))}`;
 }
+
+// Behind each tappable number: who, where, when and what they opened. `values` go to PostHog apart from the question,
+// so words typed by shoppers can never change it.
+export type Where = { test: string; values: Record<string, string | string[]> };
+const WHY_TEXT = "coalesce(toString(properties.reason), toString(properties.failure_reason), '')";
+export const CALL_FAILED = ["el_cx_call_blocked", "el_seller_call_unanswered"], PAY_FAILED = ["payment_failed", "el_payment_failed"], NOBODY_FREE = ["el_seller_nobody_free"];
+export const FUNNELS = {
+  main: [[VISIT], CART, BOUGHT],
+  checkout: [["el_buy_now_clicked"], ["el_checkout_started"], ["el_checkout_pay_clicked"], ["el_payment_completed"]],
+  calls: [["el_cx_call_requested"], ["el_call_started"], ["el_call_ended"]],
+};
+export type FunnelId = keyof typeof FUNNELS;
+
+export const didStep = (events: string[]): Where => ({ test: is(events), values: {} });
+export const becauseOf = (events: string[], reasons: string[]): Where => ({ test: `${is(events)} AND ${WHY_TEXT} IN {reasons}`, values: { reasons } });
+export const searched = (event: "search_submitted" | "search_no_results", words: string): Where => ({ test: `event = '${event}' AND lower(trim(toString(properties.search_query))) = {words}`, values: { words } });
+export const openedProduct = (name: string): Where => ({ test: `${is(PRODUCT)} AND toString(properties.product_name) = {name}`, values: { name } });
+export const landedFrom = (property: "traffic_source" | "device_type", raw: string): Where => ({ test: `event = '${LANDING}' AND coalesce(toString(properties.${property}), '') = {raw}`, values: { raw } });
+/** People who did one step and not the next, in these days. */
+export const stoppedAfter = (events: string[], next: string[], d: Days): Where => ({ test: `${is(events)} AND person_id NOT IN (SELECT person_id FROM events WHERE ${is(next)} AND ${during(d)})`, values: {} });
+
+const text = (name: string) => `coalesce(toString(properties.${name}), '')`;
+/** One read of the events, counted by day, hour, product, store, city, device and source at once. */
+export const drillSql = (d: Days, w: Where): Query => ({ ...sql(`SELECT x.1 AS part, x.2 AS name, uniqExact(person_id) AS people, count() AS times
+FROM (
+  SELECT person_id, arrayJoin([('all', 'all'), ('day', toString(toDate(toTimeZone(timestamp, 'Asia/Kolkata')))), ('hour', toString(toHour(toTimeZone(timestamp, 'Asia/Kolkata')))),
+    ('product', ${text("product_name")}), ('store', ${text("store_name")}), ('city', ${text("$geoip_city_name")}), ('device', lower(coalesce(toString(properties.device_type), toString(properties.$device_type), ''))), ('source', ${text("traffic_source")})]) AS x
+  FROM events WHERE ${w.test} AND ${during(d)}
+)
+WHERE notEmpty(name) GROUP BY part, name ORDER BY people DESC, name LIMIT 100 BY part LIMIT 1000`), values: w.values });
+/** Products the same people opened in these days, and how many of them added it. */
+export const openedSql = (d: Days, w: Where): Query => ({ ...sql(`SELECT toString(properties.product_name) AS name, uniqExactIf(person_id, ${is(PRODUCT)}) AS opened, uniqExactIf(person_id, ${is(CART)}) AS added
+FROM events
+WHERE ${is([...PRODUCT, ...CART])} AND ${during(d)} AND notEmpty(toString(properties.product_name)) AND person_id IN (SELECT person_id FROM events WHERE ${w.test} AND ${during(d)})
+GROUP BY name ORDER BY opened DESC, name LIMIT 15`), values: w.values });

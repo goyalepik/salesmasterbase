@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { comparable, dropInsights, duration, foundNothing, fullDays, lastWeek, hidePersonal, lookedNotAdded, lost, pct, readDaily, readOutcomes, readPeriod, readProducts, readSearches, readSplits, readSteps, voiceInsights, type Analysis } from "../src/features/posthog/domain";
+import { drillLines, readDrill, whereFor, type Look } from "../src/features/posthog/drill";
 import * as q from "../src/features/posthog/queries";
 
 const d = { from: "2026-12-01", to: "2026-12-07" };
@@ -18,7 +19,7 @@ test("funnel steps keep PostHog's counts and names, and an empty answer is zeros
 });
 
 test("splits read PostHog's breakdown and name the unknown ones", () => {
-  assert.deepEqual(readSplits([split("$$_posthog_breakdown_null_$$", [5, 1, 0]), split("paid_ad", [50, 10, 1])]), [{ name: "Paid ads", visited: 50, carted: 10, bought: 1 }, { name: "Not known", visited: 5, carted: 1, bought: 0 }]);
+  assert.deepEqual(readSplits([split("$$_posthog_breakdown_null_$$", [5, 1, 0]), split("paid_ad", [50, 10, 1])]), [{ name: "Paid ads", raw: "paid_ad", visited: 50, carted: 10, bought: 1 }, { name: "Not known", visited: 5, carted: 1, bought: 0 }]);
 });
 
 test("findings use the numbers on the page and never print a broken one", () => {
@@ -63,7 +64,7 @@ test("product and search lists leave out good, tiny and one-off rows", () => {
 });
 
 test("same failure reason from two events is one row", () => {
-  assert.deepEqual(readOutcomes([["payment_failed", "Card declined.", 2, 2, null, null], ["el_payment_failed", "Card declined", 3, 3, null, null]]).payWhy, [{ label: "Card declined", times: 5 }]);
+  assert.deepEqual(readOutcomes([["payment_failed", "Card declined.", 2, 2, null, null], ["el_payment_failed", "Card declined", 3, 3, null, null]]).payWhy, [{ label: "Card declined", times: 5, raw: ["Card declined.", "Card declined"] }]);
 });
 
 test("days line up with their counts", () => {
@@ -101,4 +102,27 @@ test("the last week is compared with the days before it, only when there are eno
 test("only known periods are used", () => {
   assert.equal(readPeriod("7"), 7);
   assert.equal(readPeriod("7; drop"), 30);
+});
+
+test("a tap asks only about things on the page, and typed words travel apart from the question", () => {
+  const a = analysis({ searches: readSearches([["o'brien tv", 5, 6]]), outcomes: readOutcomes([["el_cx_call_blocked", "sign_in", 9, 8, null, null]]), daily: [{ day: "2026-12-03", visited: 9, carted: 1 }] });
+  const ok: Look[] = [{ kind: "call", key: "Asked to log in first" }, { kind: "search", key: "o'brien tv" }, { kind: "product", key: "Good" }, { kind: "source", key: "Paid ads" }, { kind: "device", key: "Mobile" }, { kind: "day", key: "2026-12-03" }, { kind: "did", key: "main", step: 2 }, { kind: "left", key: "checkout", step: 2 }];
+  for (const look of ok) {
+    const found = whereFor(look, a, d)!; assert.ok(found, JSON.stringify(look));
+    for (const query of [q.drillSql(found.days, found.where), q.openedSql(found.days, found.where)]) { assert.doesNotMatch(String(query.query), /brien|phone|email|address|customer/i); assert.match(String(query.query), /LIMIT \d+$/); }
+  }
+  assert.deepEqual(whereFor(ok[0], a, d)!.where.values, { reasons: ["sign_in"] });
+  assert.deepEqual(whereFor(ok[5], a, d)!.days, { from: "2026-12-03", to: "2026-12-03" });
+  const bad = [{ kind: "search", key: "x' OR 1=1" }, { kind: "day", key: "2020-01-01" }, { kind: "left", key: "main", step: 2 }, { kind: "did", key: "constructor", step: 0 }, { kind: "zzz", key: "" }] as unknown as Look[];
+  for (const look of bad) assert.equal(whereFor(look, a, d), null);
+  const w = whereFor(ok[1], a, d)!, link = decodeURIComponent(q.posthogLink("https://us.posthog.com", "1", q.drillSql(w.days, w.where)));
+  assert.ok(link.includes("'o\\'brien tv'"), "the link holds the words, escaped");
+});
+
+test("detail keeps PostHog's counts, all 24 hours, and says nothing broken", () => {
+  const x = readDrill([["all", "all", 10, 20], ["hour", "20", 6, 12], ["hour", "9", 4, 8], ["store", "A", 7, 9], ["store", "B", 3, 3], ["source", "paid_ad", 8, 8]], [["Good", 5, 1]], { kind: "call", key: "Nobody was online" }, "l");
+  assert.deepEqual([x.people, x.times, x.hours.length, x.hours[20].people, x.sources[0].name, x.opened[0].added], [10, 20, 24, 6, "Paid ads", 1]);
+  assert.ok(x.advice); assert.ok(drillLines(x).includes("A is the top store, with 7 people (70%)."));
+  for (const l of drillLines(x)) assert.doesNotMatch(l, /NaN|undefined|Infinity|null/);
+  assert.deepEqual(drillLines(readDrill([], [], { kind: "pay", key: "x" }, "l")), []);
 });

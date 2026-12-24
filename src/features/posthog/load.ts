@@ -2,6 +2,7 @@ import "server-only";
 
 import { log } from "@/lib/log";
 import { fullDays, readDaily, readOutcomes, readProducts, readSearches, readSplits, readSteps, type Analysis, type Period } from "./domain";
+import { readDrill, whereFor, type Drill, type Look } from "./drill";
 import * as q from "./queries";
 
 // Reads PostHog with a personal API key that stays on the server. Read-only: the only call is /query.
@@ -64,12 +65,16 @@ async function read(access: Access, days: Period, now: Date): Promise<Analysis> 
   };
 }
 
-export async function loadAnalysis(days: Period): Promise<Loaded> {
+function connect(): Access | string {
   const key = setting("POSTHOG_PERSONAL_API_KEY", "POSTHOG_API_KEY"), project = setting("POSTHOG_PROJECT_ID");
-  const none = (problem: string): Loaded => ({ analysis: null, readAt: null, problem });
-  if (!key || !project) return none("PostHog is not connected here. Add POSTHOG_PERSONAL_API_KEY and POSTHOG_PROJECT_ID to the settings.");
-  if (key.startsWith("phc_")) return none("This is PostHog's website key (phc_), which can only send data. Reading needs a personal API key (phx_).");
-  const access = { key, project, host: (setting("POSTHOG_HOST") ?? "https://us.posthog.com").replace(/\/$/, "") };
+  if (!key || !project) return "PostHog is not connected here. Add POSTHOG_PERSONAL_API_KEY and POSTHOG_PROJECT_ID to the settings.";
+  if (key.startsWith("phc_")) return "This is PostHog's website key (phc_), which can only send data. Reading needs a personal API key (phx_).";
+  return { key, project, host: (setting("POSTHOG_HOST") ?? "https://us.posthog.com").replace(/\/$/, "") };
+}
+
+export async function loadAnalysis(days: Period): Promise<Loaded> {
+  const access = connect();
+  if (typeof access === "string") return { analysis: null, readAt: null, problem: access };
 
   const now = new Date(), slot = `${days}:${fullDays(days, now).to}`;
   const have = kept.get(slot);
@@ -84,5 +89,29 @@ export async function loadAnalysis(days: Period): Promise<Loaded> {
     const problem = error instanceof PostHogProblem ? error.message : "PostHog did not answer in time. Refresh in a minute.";
     if (!(error instanceof PostHogProblem)) log("error", "posthog_load_failed", { error: error instanceof Error ? error.message : "unknown" });
     return { analysis: have?.analysis ?? null, readAt: have?.readAt ?? null, problem };
+  }
+}
+
+const details = new Map<string, { drill: Drill; at: number }>();
+/** The detail behind one number, asked when it is tapped and kept as long as the page's own numbers. */
+export async function loadDrill(look: Look, days: Period): Promise<{ drill: Drill | null; problem: string | null }> {
+  const access = connect();
+  if (typeof access === "string") return { drill: null, problem: access };
+  const { analysis, problem } = await loadAnalysis(days);
+  if (!analysis) return { drill: null, problem };
+  const d = fullDays(days, new Date()), found = whereFor(look, analysis, d);
+  if (!found) return { drill: null, problem: "There is no detail for this one." };
+  const slot = JSON.stringify([d, look]), have = details.get(slot);
+  if (have && Date.now() - have.at < KEEP_MS) return { drill: have.drill, problem: null };
+  try {
+    const question = q.drillSql(found.days, found.where);
+    const [parts, opened] = await Promise.all([ask(access, "drill", question), ask(access, "opened", q.openedSql(found.days, found.where))]);
+    const drill = readDrill(parts, opened, look, q.posthogLink(access.host, access.project, question));
+    if (details.size >= 200) details.delete(details.keys().next().value!);
+    details.set(slot, { drill, at: Date.now() });
+    return { drill, problem: null };
+  } catch (error) {
+    if (!(error instanceof PostHogProblem)) log("error", "posthog_drill_failed", { error: error instanceof Error ? error.message : "unknown" });
+    return { drill: null, problem: error instanceof PostHogProblem ? error.message : "PostHog did not answer in time. Try again in a minute." };
   }
 }

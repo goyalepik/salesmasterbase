@@ -3,12 +3,13 @@ import type { Days } from "./queries";
 
 export type Cell = string | number | null;
 export type Step = { label: string; people: number; /** Usual time since the step before, in seconds. */ seconds: number | null };
-export type Split = { name: string; visited: number; carted: number; bought: number };
+/** raw = the value PostHog holds, kept on the server to ask for more. */
+export type Split = { name: string; raw?: string; visited: number; carted: number; bought: number };
 export type Day = { day: string; visited: number; carted: number };
 export type ProductRow = { name: string; opened: number; added: number };
 /** nothing = people who saw "no results" for these words. */
 export type SearchRow = { words: string; people: number; nothing: number };
-export type Reason = { label: string; times: number };
+export type Reason = { label: string; times: number; raw: string[] };
 export type Outcomes = { nobodyFree: number; minutes: number | null; stars: number | null; reviews: number; callWhy: Reason[]; payWhy: Reason[] };
 export type LinkId = "main" | "source" | "device" | "checkout" | "calls" | "login" | "callers" | "daily" | "products" | "searches" | "outcomes";
 export type Analysis = {
@@ -65,11 +66,13 @@ export function readSteps(results: unknown, labels: string[]): Step[] {
 }
 
 const NAMES: Record<string, string> = { paid_ad: "Paid ads", ai_assistant: "AI assistants" };
+export const sourceName = (raw: string) => NAMES[raw] ?? nice(raw);
 export function readSplits(results: unknown): Split[] {
   if (!Array.isArray(results)) return [];
   return (results as RawStep[][]).filter(Array.isArray).map((steps) => {
     const raw = text([steps[0]?.breakdown_value].flat()[0]);
-    return { name: raw.startsWith("$$_") || !raw ? "Not known" : NAMES[raw] ?? nice(raw), visited: num(steps[0]?.count), carted: num(steps[1]?.count), bought: num(steps[2]?.count) };
+    const known = Boolean(raw) && !raw.startsWith("$$_");
+    return { name: known ? sourceName(raw) : "Not known", ...(known ? { raw } : {}), visited: num(steps[0]?.count), carted: num(steps[1]?.count), bought: num(steps[2]?.count) };
   }).sort((a, b) => b.visited - a.visited);
 }
 
@@ -87,14 +90,26 @@ const WHY: Record<string, string> = {
   sign_in: "Asked to log in first", in_app_browser: "Opened inside Instagram or Facebook", mic_blocked: "Microphone was blocked", other_tab: "On a call in another tab",
   closed: "Store was closed", no_team: "No team set for the store", team_has_no_agents: "Team has no people", no_agent_online: "Nobody was online", ring_timeout: "It rang, nobody picked up", queue_timeout: "Waited in line too long",
 };
+/** One line on what to do, for the reasons EPIK can act on. */
+export const ADVICE: Record<string, string> = {
+  [WHY.sign_in]: "They wanted to talk but were sent to log in. Try letting the call ring first and asking for the number after.",
+  [WHY.in_app_browser]: "Calls do not work inside Instagram or Facebook. Show an “Open in Chrome” button there, mainly for people from ads.",
+  [WHY.mic_blocked]: "Show a short picture on how to allow the microphone, with a button to try again.",
+  [WHY.closed]: "They called outside store hours. Offer a booked call, or stay open in the busiest hours below.",
+  [WHY.no_team]: "These stores have no team set. Set one for each store below.",
+  [WHY.team_has_no_agents]: "The team has nobody in it. Add people for the stores below.",
+  [WHY.no_agent_online]: "Every CDE was offline. Keep one online in the busiest hours below.",
+  [WHY.ring_timeout]: "It rang and nobody picked up. Check who was on duty in the busiest hours below.",
+  [WHY.queue_timeout]: "Every CDE was busy. Add a second one in the busiest hours below.",
+};
 export function readOutcomes(results: unknown): Outcomes {
   const rows = table(results);
   const of = (event: string) => rows.filter((r) => text(r[0]) === event);
   const value = (event: string, column: number) => { const v = of(event)[0]?.[column]; return typeof v === "number" ? v : null; };
   const reasons = (events: string[]): Reason[] => {
-    const by = new Map<string, number>();
-    for (const r of events.flatMap(of)) { const label = WHY[text(r[1])] ?? (hidePersonal(nice(text(r[1]))).replace(/\.$/, "") || "No reason saved"); by.set(label, (by.get(label) ?? 0) + num(r[2])); }
-    return [...by].map(([label, times]) => ({ label, times })).sort((a, b) => b.times - a.times);
+    const by = new Map<string, Reason>();
+    for (const r of events.flatMap(of)) { const label = WHY[text(r[1])] ?? (hidePersonal(nice(text(r[1]))).replace(/\.$/, "") || "No reason saved"); const x = by.get(label) ?? { label, times: 0, raw: [] }; x.times += num(r[2]); x.raw.push(String(r[1] ?? "")); by.set(label, x); }
+    return [...by.values()].sort((a, b) => b.times - a.times);
   };
   const seconds = value("el_call_ended", 4);
   return {

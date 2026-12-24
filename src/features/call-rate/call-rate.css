@@ -17,10 +17,12 @@
 .cr-todo b { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
 .cr-todo span { font-weight: 500; color: var(--ink); line-height: 1.4; }
 .cr-todo small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-.cr-why { display: flex; flex-direction: column; gap: 13px; }
-.cr-why li { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 13px; }
+.cr-why { display: flex; flex-direction: column; gap: 1px; margin: 0 -10px; }
+.cr .cr-why button { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; width: 100%; padding: 6px 10px; border-radius: 10px; font-size: 13px; text-align: left; }
+.cr .cr-why button:hover { background: var(--soft); }
+.cr .cr-why button:hover > i { background: var(--line-2); }
 .cr-why b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.cr-why li > i { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--soft); }
+.cr-why button > i { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--soft); }
 .cr-why i i { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--higher); }
 .cr .pd-list .cr-line { grid-template-columns: minmax(0, 1fr) auto; }
 .cr-line b { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
@@ -32,8 +34,10 @@
 .cr-rate { display: inline-grid; grid-template-columns: 64px 36px; align-items: center; gap: 8px; }
 .cr-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: start; }
 .cr-kpis { margin-bottom: 14px; }
-.cr-brief { margin: 4px 0 0; font-size: 13.5px; }
-.cr-h3 { margin: 6px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.cr-line em { margin-right: 8px; padding: 2px 7px; border-radius: 6px; background: #fdf0ea; color: #b23c0a; font-size: 11px; font-style: normal; }
+.cr-mini { height: 130px; }
+.cr-mini .cr-bars { min-height: 0; }
+.cr .cr-log .is-same { background: var(--level); }
 .cr .cr-call { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; padding: 9px 16px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
 .cr-log { display: flex; flex-direction: column; }
 .cr-log li { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }

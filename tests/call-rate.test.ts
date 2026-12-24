@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { byDay, callBacks, cell, count, experts, groups, reasons, teamPhones, toRebook, toRequests, type Booking, type Call } from "../src/features/call-rate/domain";
+import { ADVICE, bookingRows, byDay, callBacks, cell, count, experts, findings, groups, parts, peak, reasons, teamPhones, toRebook, toRequests, type Booking, type Call } from "../src/features/call-rate/domain";
 
 const T = Date.parse("2026-12-23T10:00:00+05:30"), MIN = 60_000;
 let n = 0;
@@ -51,4 +51,26 @@ test("rebook only missed bookings with no answered call since and no new slot", 
   const list = [book("a", 0, "Missed"), book("a", 60, "Missed"), book("b", 0, "Missed"), book("c", 0, "Missed"), book("c", 9999, "Booked"), book("d", 0, "Done")];
   const rows = toRequests([call("b", 10, "Answered"), call("a", -300, "Answered")]);
   assert.deepEqual(toRebook(list, rows, list, T + 120 * MIN).map((r) => [r.phone, r.slots.length]), [["a", 2]]);
+});
+
+test("a group of requests breaks down into parts that add up, with its busiest hours", () => {
+  const rows = toRequests([...Array.from({ length: 6 }, (_, i) => call(`a${i}`, i, "Missed", { store: "North" })), call("b", 0, "Answered", { store: "South", product: "" })]);
+  assert.deepEqual(parts(rows, (r) => r.store), [{ name: "North", n: 6, answered: 0, missed: 6 }, { name: "South", n: 1, answered: 1, missed: 0 }]);
+  assert.equal(parts(rows, (r) => r.product).reduce((t, p) => t + p.n, 0), 6, "a request with no product is left out");
+  const best = peak(rows)!; assert.equal(best.n, 7); assert.ok(best.from <= 10 && best.from + 3 > 10); assert.equal(peak([]), null);
+});
+
+test("findings name what stands out and stay quiet for tiny groups", () => {
+  const all = toRequests([...Array.from({ length: 8 }, (_, i) => call(`n${i}`, i, "Missed", { store: "North" })), ...Array.from({ length: 2 }, (_, i) => call(`m${i}`, i, "Missed", { store: "South" })), ...Array.from({ length: 30 }, (_, i) => call(`s${i}`, i, "Answered", { store: "South" }))]);
+  const lines = findings(all.filter((r) => !r.answered), all);
+  assert.ok(lines.includes("North has the most: 8 of 10 (80%)."));
+  assert.ok(lines.includes("North stands out: 80% of these, but 20% of all requests."));
+  assert.deepEqual(findings(all.slice(0, 4), all), []);
+  for (const l of findings(all, all)) assert.doesNotMatch(l, /NaN|undefined|Infinity|null/);
+  for (const reason of ["No expert online", "Nobody answered", "Left before an answer", "Store was closed", "Waited too long in line", "No expert assigned"]) assert.ok(ADVICE[reason]);
+});
+
+test("booked calls read as took place or missed", () => {
+  const b = (status: string): Booking => ({ at: T, phone: "1", name: "", store: "S", product: "", expert: "Asha", status });
+  assert.deepEqual(bookingRows([b("Done"), b("Missed"), b("Cancelled")]).map((r) => [r.answered, r.reason]), [[true, ""], [false, "Missed"], [false, "Cancelled"]]);
 });

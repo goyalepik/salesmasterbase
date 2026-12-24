@@ -148,3 +148,60 @@ export const int = (n: number) => n.toLocaleString("en-IN");
 export const phoneOf = (p: string) => p.replace(/^\+91(\d{5})(\d{5})$/, "$1 $2");
 export const when = (at: number) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(at);
 export const lasted = (s: number) => (s < 60 ? `${Math.round(s)} sec` : `${Math.round(s / 60)} min`);
+
+export const hourName = (h: number) => `${h % 12 || 12} ${h % 24 < 12 ? "am" : "pm"}`;
+
+export type Part = { name: string; n: number; answered: number; missed: number };
+/** Rows per product, store, expert or reason, most first. Rows without one are left out. */
+export function parts(rows: Request[], of: (r: Request) => string): Part[] {
+  const map = new Map<string, Part>();
+  for (const r of rows) { const name = of(r); if (!name) continue; const p = map.get(name) ?? { name, n: 0, answered: 0, missed: 0 }; p.n += 1; p[r.answered ? "answered" : "missed"] += 1; map.set(name, p); }
+  return [...map.values()].sort((a, b) => b.n - a.n || b.missed - a.missed);
+}
+
+/** The three hours in a row with the most rows. */
+export function peak(rows: Request[]): { from: number; n: number } | null {
+  if (!rows.length) return null;
+  const hours = Array.from({ length: 24 }, () => 0);
+  for (const r of rows) hours[hourOf(r.first)] += 1;
+  let best = { from: 0, n: -1 };
+  for (let h = 0; h <= 21; h++) { const n = hours[h] + hours[h + 1] + hours[h + 2]; if (n > best.n) best = { from: h, n }; }
+  return best;
+}
+
+/** Plain sentences about a group of rows, against everything in the same period. Small groups say little, so they get fewer lines. */
+export function findings(rows: Request[], all: Request[], what = "requests"): string[] {
+  const out: string[] = [], share = (n: number) => percent(n / rows.length);
+  if (rows.length < 5) return out;
+  for (const field of [(r: Request) => r.store, (r: Request) => r.product]) {
+    const mine = parts(rows, field), total = new Map(parts(all, field).map((p) => [p.name, p.n])), top = mine[0];
+    if (!top || mine.length < 2) continue;
+    out.push(`${top.name} has the most: ${int(top.n)} of ${int(rows.length)} (${share(top.n)}).`);
+    const odd = mine.map((p) => ({ ...p, usual: (total.get(p.name) ?? p.n) / all.length })).filter((p) => p.n >= 5 && p.n / rows.length >= Math.max(0.1, p.usual * 1.5)).sort((a, b) => b.n / rows.length - b.usual - (a.n / rows.length - a.usual))[0];
+    if (odd && rows.length < all.length) out.push(`${odd.name} stands out: ${share(odd.n)} of these, but ${percent(odd.usual)} of all ${what}.`);
+  }
+  const busy = peak(rows);
+  if (busy && busy.n / rows.length >= 0.25) out.push(`${share(busy.n)} came between ${hourName(busy.from)} and ${hourName(busy.from + 3)}.`);
+  const both = count(rows);
+  if (both.answered && both.missed) {
+    const worst = parts(rows, (r) => r.store).filter((p) => p.n >= 10 && p.answered / p.n < both.rate! - 0.1).sort((a, b) => a.answered / a.n - b.answered / b.n)[0];
+    if (worst) out.push(`${worst.name} is the weakest store here: ${percent(worst.answered / worst.n)}, against ${percent(both.rate)} overall.`);
+  }
+  const keen = rows.filter((r) => r.taps >= 3).length;
+  if (keen && !both.answered) out.push(`In ${int(keen)} of them the person tapped 3 or more times, so they really wanted to talk.`);
+  return out;
+}
+
+/** What to do about each reason, in one line. */
+export const ADVICE: Record<string, string> = {
+  [NOT_ASSIGNED]: "Nobody is set to take these calls. Assign an expert to the stores below.",
+  [NO_EXPERT]: "Every expert was offline. Keep one person online in the busiest hours below.",
+  "Nobody answered": "It rang and nobody picked up. Check who was on duty in the busiest hours below.",
+  "Left before an answer": "The shopper left before anyone picked up. Pick up faster, and call these people back. The Cockpit does not save how long they waited.",
+  "Waited too long in line": "Every expert was busy. Add a second person in the busiest hours below.",
+  "Store was closed": "They called outside store hours. Offer a booked call, or stay open in the busiest hours below.",
+};
+
+/** Answered calls and bookings, shaped like requests so the same panel can break them down. */
+export const callRows = (calls: Call[]): Request[] => calls.map((c) => ({ id: c.id, phone: c.phone, product: c.product, store: c.store, first: c.at, last: c.at, taps: 1, answered: isAnswered(c), reason: isAnswered(c) ? "" : why(c), expert: c.expert, outcome: c.outcome, seconds: c.seconds }));
+export const bookingRows = (list: Booking[]): Request[] => list.map((b, i) => ({ id: `b${i}:${b.phone}:${b.at}`, phone: b.phone, product: b.product, store: b.store, first: b.at, last: b.at, taps: 1, answered: b.status === "Done", reason: b.status === "Done" ? "" : b.status, expert: b.expert, outcome: "", seconds: 0 }));
