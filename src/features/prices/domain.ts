@@ -4,9 +4,11 @@ export const STORES = ["Amazon", "Flipkart", "Vijay Sales", "Brand store"] as co
 export type Store = (typeof STORES)[number];
 /** "Lowest" compares with whichever other shop is cheapest. */
 export type Against = "Lowest" | Store;
-export type Offer = { store: Store; price: number; url: string; via?: string };
+export type Offer = { store: Store; price: number; url: string; via?: string; /** The day this price was read, when it is not the snapshot's. */ on?: string };
 export type Product = { id: string; category: string; brand: string; name: string; size: string; image?: string; url: string; price: number; mrp: number | null; viewers: number; offers: Offer[] };
-export type Snapshot = { readOn: string; products: Product[] };
+/** A look-alike on another shop that a person has to confirm. It counts only after a yes. */
+export type Review = Omit<Product, "offers"> & { store: Store; theirs: string; theirPrice: number; theirUrl: string; why: string };
+export type Snapshot = { readOn: string; /** Products on our site when it was read. */ catalogue?: number; products: Product[]; review?: Review[] };
 
 /** EPIK's price next to the shop compared with. diff is in rupees and gap a share of the other price; plus means EPIK costs more. */
 export type Row = Product & { rival: Offer; diff: number; gap: number; side: Side };
@@ -93,4 +95,42 @@ export function findings(rows: Row[]): string[] {
     if (best.viewers) out.push(`Good for ads: ${name(best)}. ${rupees(-best.diff)} cheaper, and ${best.viewers.toLocaleString("en-IN")} people opened it.`);
   }
   return out;
+}
+
+/** Yes or no from a person: is this listing really our product? */
+export type Choice = { same: boolean; by: string; at: string };
+export type Choices = Record<string, Choice>;
+export const CHOICES_KEY = "price_matches";
+export const choiceKey = (id: string, store: Store, url: string) => `${id}|${store}|${url}`;
+
+/** A yes turns a look-alike into a real comparison, a no takes it away; both leave the list to check. */
+export function applyChoices(snapshot: Snapshot, choices: Choices): Snapshot {
+  const said = (id: string, store: Store, url: string) => choices[choiceKey(id, store, url)]?.same;
+  const products = new Map(snapshot.products.map((p) => [p.id, { ...p, offers: p.offers.filter((o) => said(p.id, o.store, o.url) !== false) }]));
+  const review: Review[] = [];
+  for (const r of snapshot.review ?? []) {
+    const yes = said(r.id, r.store, r.theirUrl);
+    if (yes === undefined) { review.push(r); continue; }
+    if (!yes) continue;
+    const { store, id, category, brand, name, size, image, url, price, mrp, viewers } = r, own = { id, category, brand, name, size, image, url, price, mrp, viewers }, offer: Offer = { store, price: r.theirPrice, url: r.theirUrl, on: snapshot.readOn };
+    const have = products.get(r.id);
+    products.set(r.id, have ? { ...have, offers: [...have.offers.filter((o) => o.store !== store), offer] } : { ...own, offers: [offer] });
+  }
+  return { ...snapshot, products: [...products.values()].filter((p) => p.offers.length), review };
+}
+
+/** At most this many bars fit on the skyline; more products share them evenly, in order. */
+export function thin<T>(rows: T[], most: number): T[] {
+  return rows.length <= most ? rows : Array.from({ length: most }, (_, i) => rows[Math.floor(((i + 0.5) / most) * rows.length)]);
+}
+
+const cell = (v: string | number) => {
+  const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v); // a title must never run as a formula in Excel
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+/** The rows on the page as a file Excel opens. */
+export function sheet(rows: Row[]): string {
+  const head = ["Product", "Size", "Brand", "Category", "EPIK price", "MRP", "Cheapest other shop", "Its price", "Difference ₹", "Difference %", ...STORES.flatMap((s) => [s, `${s} link`]), "People, 30 days", "EPIK link"];
+  const lines = rows.map((r) => [r.name, r.size, r.brand, r.category, r.price, r.mrp ?? "", r.rival.store, r.rival.price, r.diff, Math.round(r.gap * 1000) / 10, ...STORES.flatMap((s) => { const o = r.offers.find((x) => x.store === s); return [o?.price ?? "", o?.url ?? ""]; }), r.viewers, r.url]);
+  return `\uFEFF${[head, ...lines].map((l) => l.map(cell).join(",")).join("\r\n")}`;
 }

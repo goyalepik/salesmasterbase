@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowUpRight, Search } from "lucide-react";
+import { ArrowUpRight, Check, Download, Search, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { savePriceMatch } from "@/app/actions/prices";
 import { EpikLogo } from "@/features/brand/epik-logo";
 import { Block, Lines, Rank, SidePanel, type Bit } from "@/features/market/side-panel";
-import { STORES, bestDeals, brief, count, findings, groups, rowsFor, rupees, sideOf, signed, storeGroups, toFix, type Against, type Count, type Filters, type Group, type Row, type Snapshot } from "../domain";
+import { STORES, applyChoices, bestDeals, brief, count, findings, groups, percent, rowsFor, rupees, sheet, sideOf, signed, storeGroups, thin, toFix, type Against, type Choices, type Count, type Filters, type Group, type Review, type Row, type Snapshot, type Store } from "../domain";
 
 // Same look as Market Intel (its market.css is loaded on this page too). Blue = EPIK cheaper, orange = EPIK costs more.
 
@@ -13,11 +14,15 @@ const AGAINST: { id: Against; label: string }[] = [{ id: "Lowest", label: "Lowes
 /** The skyline stops at 40% so one extreme price does not flatten the rest; the number shown is always the real one. */
 const TOP = 0.4;
 const FIRST = 40;
+const BARS = 260;
+const dayName = (day: string, year?: "numeric") => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year, timeZone: "Asia/Kolkata" }).format(new Date(`${day}T12:00:00+05:30`));
+/** Saves a yes or no; the page changes once it is stored. */
+type Say = (id: string, store: Store, url: string, same: boolean | null) => void;
 
 const Card = ({ title, sub, end, className = "", children }: { title: string; sub?: string; end?: ReactNode; className?: string; children: ReactNode }) => (
   <section className={`mi-card ${className}`}><div className="mi-card-head"><div><h2>{title}</h2>{sub ? <p>{sub}</p> : null}</div>{end}</div><div className="mi-card-body">{children}</div></section>
 );
-const Photo = ({ row, big }: { row: Row; big?: boolean }) => (
+const Photo = ({ row, big }: { row: { image?: string }; big?: boolean }) => (
   // eslint-disable-next-line @next/next/no-img-element -- photos live on EPIK's own image server
   <span className={`pd-photo${big ? " is-big" : ""}`}>{row.image ? <img src={row.image} alt="" loading="lazy" /> : null}</span>
 );
@@ -28,6 +33,7 @@ function Skyline({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) => void }) {
   const [at, setAt] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
   if (!rows.length) return <p className="mi-empty is-big">No product matches these filters.</p>;
   const near = (x: number) => { const b = box.current!.getBoundingClientRect(); return Math.min(rows.length - 1, Math.max(0, Math.floor(((x - b.left) / b.width) * rows.length))); };
+  const bars = thin(rows, BARS), on = at === null ? -1 : Math.min(bars.length - 1, Math.floor((at / rows.length) * bars.length));
   const now = at === null ? null : rows[Math.min(at, rows.length - 1)], left = at === null ? 0 : ((at + 0.5) / rows.length) * 100;
   const key = (e: React.KeyboardEvent) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -39,7 +45,7 @@ function Skyline({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) => void }) {
       <div className="pd-sky-y" aria-hidden><span>+40%</span><span>Same</span><span>−40%</span></div>
       <div ref={box} className="pd-sky-box" role="slider" tabIndex={0} aria-label="Products from cheapest to costliest against other shops. Use the arrow keys, then Enter to open." aria-valuemin={1} aria-valuemax={rows.length} aria-valuenow={(at ?? 0) + 1} aria-valuetext={now ? `${now.name} ${now.size}, ${signed(now.gap)}` : undefined}
         onMouseMove={(e) => setAt(near(e.clientX))} onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)} onClick={(e) => onOpen(rows[near(e.clientX)])} onKeyDown={key}>
-        {rows.map((r, i) => <i key={r.id} className={`is-${r.side}${i === at ? " is-on" : ""}`}><i style={{ height: `${Math.max(0.8, (Math.min(TOP, Math.abs(r.gap)) / TOP) * 50)}%` }} /></i>)}
+        {bars.map((r, i) => <i key={r.id} className={`is-${r.side}${i === on ? " is-on" : ""}`}><i style={{ height: `${Math.max(0.8, (Math.min(TOP, Math.abs(r.gap)) / TOP) * 50)}%` }} /></i>)}
         {now ? <div className="mi-map-tip pd-tip" style={{ left: `${Math.min(86, Math.max(14, left))}%`, top: now.side === "higher" ? "54%" : "4%" }}><b>{now.name}</b><span>{now.size}</span><span>EPIK {rupees(now.price)} · {now.rival.store} {rupees(now.rival.price)}</span><strong>{signed(now.gap)}</strong></div> : null}
       </div>
     </div>
@@ -66,7 +72,7 @@ function List({ rows, open, empty }: { rows: Row[]; open: (r: Row) => void; empt
   return <ul className="pd-list">{rows.slice(0, 10).map((r) => <li key={r.id}><button onClick={() => open(r)}><Photo row={r} /><span className="mi-prod"><span>{r.name}</span><small>{[r.size, `${rupees(r.price)} vs ${rupees(r.rival.price)}`].filter(Boolean).join(" · ")}</small></span><Gap row={r} /></button></li>)}</ul>;
 }
 
-type View = { title: string; rows: Row[]; brand?: string } | { row: Row };
+type View = { title: string; rows: Row[]; brand?: string } | { row: Row } | { check: true };
 /** A group of products broken down: how far apart, against whom, and which ones. */
 function SlicePanel({ view, vs, only, open, close, back }: { view: Extract<View, { rows: Row[] }>; vs: string; only: (brand: string) => void; open: (v: View) => void; close: () => void; back?: () => void }) {
   const { title, rows, brand } = view, c = count(rows), [more, setMore] = useState(false);
@@ -94,13 +100,34 @@ function SlicePanel({ view, vs, only, open, close, back }: { view: Extract<View,
   );
 }
 
-function Panel({ row, readOn, close, back }: { row: Row; readOn: string; close: () => void; back?: () => void }) {
-  const shops = [{ store: "EPIK", price: row.price, url: row.url, via: undefined as string | undefined }, ...row.offers].sort((a, b) => a.price - b.price), max = Math.max(...shops.map((s) => s.price));
+/** One look-alike at a time: ours above, theirs below, yes or no. */
+function CheckPanel({ list, say, busy, problem, close, back }: { list: Review[]; say: Say; busy: boolean; problem: string; close: () => void; back?: () => void }) {
+  const [skipped, setSkipped] = useState<string[]>([]), id = (r: Review) => `${r.id}|${r.store}`, left = list.filter((r) => !skipped.includes(id(r))), r = left[0];
+  if (!r) return <SidePanel title="Is it the same product?" close={close} back={back} id="none"><p className="mi-empty is-big">{skipped.length ? "Only the ones you skipped are left." : "All checked."}</p>{skipped.length ? <button className="mi-link" onClick={() => setSkipped([])}>Go through them again</button> : null}</SidePanel>;
+  const gap = r.price / r.theirPrice - 1;
+  return (
+    <SidePanel title="Is it the same product?" sub={`${left.length} to check, most opened first`} close={close} back={back} id={id(r)}>
+      <div className="pd-pair">
+        <a href={r.url} target="_blank" rel="noreferrer"><small>EPIK</small><Photo row={r} big /><span><b>{r.name}</b>{r.size ? <small>{r.size}</small> : null}</span><strong>{rupees(r.price)}</strong><em>Open page<ArrowUpRight size={12} /></em></a>
+        <a href={r.theirUrl} target="_blank" rel="noreferrer"><small>{r.store}</small><span><b>{r.theirs}</b></span><strong>{rupees(r.theirPrice)}</strong><em>Open page<ArrowUpRight size={12} /></em></a>
+      </div>
+      <p className="sp-do">{r.why}. If it is the same, EPIK {sideOf(gap) === "same" ? "has the same price" : `${gap > 0 ? "costs" : "is"} ${percent(gap)} ${gap > 0 ? "more" : "cheaper"}`}.</p>
+      {problem ? <p className="pd-problem" role="alert">{problem}</p> : null}
+      <div className="pd-answer"><button className="is-yes" disabled={busy} onClick={() => say(r.id, r.store, r.theirUrl, true)}><Check size={15} />Yes</button><button disabled={busy} onClick={() => say(r.id, r.store, r.theirUrl, false)}><X size={15} />No</button><button disabled={busy} className="is-skip" onClick={() => setSkipped((s) => [...s, id(r)])}>Skip</button></div>
+    </SidePanel>
+  );
+}
+
+function Panel({ row, readOn, say, busy, problem, close, back }: { row: Row; readOn: string; say: Say; busy: boolean; problem: string; close: () => void; back?: () => void }) {
+  const [wrong, setWrong] = useState(false);
+  const shops = [{ store: "EPIK", price: row.price, url: row.url, via: undefined as string | undefined, on: undefined as string | undefined }, ...row.offers].sort((a, b) => a.price - b.price), max = Math.max(...shops.map((s) => s.price));
   return (
     <SidePanel title={row.name} sub={[row.size, row.category].filter(Boolean).join(" · ")} close={close} back={back} id={row.id}>
           <div className="pd-panel-top"><Photo row={row} big /><div><span className={`pd-big is-${row.side}`}>{signed(row.gap)}</span><p>{brief(row)}</p></div></div>
-          <ul className="pd-shops">{shops.map((s) => <li key={s.store} className={s.store === "EPIK" ? "is-epik" : ""}><a href={s.url} target="_blank" rel="noreferrer"><span>{s.store}<ArrowUpRight size={12} />{s.via ? <small>via {s.via}</small> : null}</span><b>{rupees(s.price)}</b><i style={{ width: `${(s.price / max) * 100}%` }} /></a></li>)}</ul>
-          <dl className="mi-nums">{row.mrp ? <div><dt>MRP on EPIK</dt><dd>{rupees(row.mrp)}</dd></div> : null}<div><dt>Opened on EPIK, last 30 days</dt><dd>{row.viewers.toLocaleString("en-IN")} people</dd></div><div><dt>Prices read</dt><dd>{readOn}</dd></div></dl>
+          <ul className="pd-shops">{shops.map((s) => <li key={s.store} className={s.store === "EPIK" ? "is-epik" : ""}><a href={s.url} target="_blank" rel="noreferrer"><span>{s.store}<ArrowUpRight size={12} />{s.via || (s.on && s.on !== readOn) ? <small>{[s.via ? `via ${s.via}` : "", s.on && s.on !== readOn ? `read ${dayName(s.on)}` : ""].filter(Boolean).join(", ")}</small> : null}</span><b>{rupees(s.price)}</b><i style={{ width: `${(s.price / max) * 100}%` }} /></a></li>)}</ul>
+          <dl className="mi-nums">{row.mrp ? <div><dt>MRP on EPIK</dt><dd>{rupees(row.mrp)}</dd></div> : null}<div><dt>Opened on EPIK, last 30 days</dt><dd>{row.viewers.toLocaleString("en-IN")} people</dd></div><div><dt>Prices read</dt><dd>{dayName(readOn, "numeric")}</dd></div></dl>
+          {wrong ? <Block title="Which one is not the same product?"><div className="pd-wrong">{row.offers.map((o) => <button key={o.store} disabled={busy} onClick={() => say(row.id, o.store, o.url, false)}>{o.store}, {rupees(o.price)}</button>)}</div></Block> : <button className="mi-link" style={{ alignSelf: "flex-start" }} onClick={() => setWrong(true)}>A price is for another product</button>}
+          {problem ? <p className="pd-problem" role="alert">{problem}</p> : null}
     </SidePanel>
   );
 }
@@ -119,13 +146,24 @@ function All({ rows, open }: { rows: Row[]; open: (r: Row) => void }) {
   );
 }
 
-export function PricesApp({ snapshot }: { snapshot: Snapshot }) {
+export function PricesApp({ snapshot: read, saved }: { snapshot: Snapshot; saved: Choices }) {
+  const [choices, setChoices] = useState(saved), [problem, setProblem] = useState(""), [busy, start] = useTransition();
+  const snapshot = useMemo(() => applyChoices(read, choices), [read, choices]), review = snapshot.review ?? [];
   const [f, setF] = useState<Filters>({ against: "Lowest", category: "", brand: "", words: "" }), [views, setViews] = useState<View[]>([]), [close] = useState(() => () => setViews([]));
   const open = (v: View) => setViews((old) => [...old, v]), setOpen = (row: Row) => open({ row }), back = views.length > 1 ? () => setViews((old) => old.slice(0, -1)) : undefined, view = views.at(-1);
+  const say: Say = (id, store, url, same) => start(async () => {
+    const r = await savePriceMatch(id, store, url, same).catch(() => ({ choices: null, problem: "Could not save that. Try again." }));
+    setProblem(r.problem ?? "");
+    if (!r.choices) return;
+    setChoices(r.choices);
+    // The product on show has changed: take it off the panel stack.
+    if (view && "row" in view) setViews((old) => old.slice(0, -1));
+  });
   const set = (part: Partial<Filters>) => setF((old) => ({ ...old, ...part }));
-  const { products } = snapshot, day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(`${snapshot.readOn}T12:00:00+05:30`));
+  const { products } = snapshot, day = dayName(snapshot.readOn, "numeric");
   const categories = useMemo(() => { const n = new Map<string, number>(); for (const p of products) n.set(p.category, (n.get(p.category) ?? 0) + 1); return [...n].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1]); }, [products]);
   const rows = useMemo(() => rowsFor(products, f), [products, f]), c = count(rows), vs = f.against === "Lowest" ? "the lowest other price" : f.against;
+  const save = () => { const url = URL.createObjectURL(new Blob([sheet(rows)], { type: "text/csv;charset=utf-8" })), a = document.createElement("a"); a.href = url; a.download = `epik-prices-${snapshot.readOn}.csv`; a.click(); URL.revokeObjectURL(url); };
   // Each chart ignores its own filter, so the choice that is on can be changed from the same place.
   const brands = useMemo(() => groups(rowsFor(products, { ...f, brand: "" }), "brand"), [products, f]);
   const stores = useMemo(() => storeGroups(products, f), [products, f]);
@@ -135,7 +173,7 @@ export function PricesApp({ snapshot }: { snapshot: Snapshot }) {
       <header className="mi-nav">
         <Link href="/" className="mi-brand" aria-label="EPIK home"><EpikLogo height={15} className="text-[#00239b]" /><span>Price Difference Analysis</span></Link>
         <nav className="mi-tabs" aria-label="Category">{[["", "All"] as const, ...categories.map(([n]) => [n, n] as const)].map(([id, label]) => <button key={label} aria-current={f.category === id ? "page" : undefined} onClick={() => set({ category: id, brand: "" })}>{label}</button>)}</nav>
-        <div className="mi-nav-end"><span className="mi-edition">Prices of {day}</span></div>
+        <div className="mi-nav-end">{review.length ? <button className="pd-check" onClick={() => open({ check: true })}>Check matches<b>{review.length}</b></button> : null}<span className="mi-edition">Prices of {day}</span></div>
       </header>
       <main className="mi-main">
         <div className="mi-page">
@@ -144,26 +182,27 @@ export function PricesApp({ snapshot }: { snapshot: Snapshot }) {
             <div className="mi-head-tools">
               <div className="mi-seg" role="radiogroup" aria-label="Compare with">{AGAINST.map((a) => <button key={a.id} role="radio" aria-checked={f.against === a.id} onClick={() => set({ against: a.id })}>{a.label}</button>)}</div>
               <label className="mi-search"><Search size={14} /><input value={f.words} onChange={(e) => set({ words: e.target.value })} placeholder="Find a product" aria-label="Find a product" /></label>
+              <button className="pd-save" onClick={save}><Download size={13} />Excel file</button>
             </div>
           </header>
           <div className="mi-grid pd-grid">
             <div className="mi-kpis">
-              <button className="sp-tile" onClick={() => open({ title: "Every product compared", rows })}><span>Compared</span><b>{c.total}</b><small>products</small></button>
+              <button className="sp-tile" onClick={() => open({ title: "Every product compared", rows })}><span>Compared</span><b>{c.total.toLocaleString("en-IN")}</b><small>{snapshot.catalogue ? `of ${snapshot.catalogue.toLocaleString("en-IN")} on the site` : "products"}</small></button>
               <button className="sp-tile" onClick={() => open({ title: "EPIK is cheaper", rows: rows.filter((r) => r.side === "lower") })}><span><i className="pd-dot is-lower" />EPIK is cheaper</span><b>{c.lower}</b><small>{share(c.lower)}</small></button>
               <button className="sp-tile" onClick={() => open({ title: "EPIK costs more", rows: rows.filter((r) => r.side === "higher") })}><span><i className="pd-dot is-higher" />EPIK costs more</span><b>{c.higher}</b><small>{share(c.higher)}</small></button>
               <button className="sp-tile" onClick={() => open({ title: "Typical difference", rows })}><span>Typical difference</span><b>{c.gap === null ? "–" : signed(c.gap)}</b><small>{c.gap === null || Math.abs(c.gap) <= 0.01 ? "middle product" : `half are ${c.gap < 0 ? "cheaper" : "costlier"} still`}</small></button>
             </div>
-            <Card title="Every product, one bar each" sub={`Down is cheaper than ${vs}, up costs more. Bars stop at 40%. Tap one.`} className="pd-hero" end={f.brand ? <button className="mi-link" onClick={() => set({ brand: "" })}>{f.brand} only ×</button> : null}><Skyline rows={rows} onOpen={setOpen} /></Card>
+            <Card title={rows.length > BARS ? "Every product, cheapest to costliest" : "Every product, one bar each"} sub={`Down is cheaper than ${vs}, up costs more. Bars stop at 40%. Tap one.`} className="pd-hero" end={f.brand ? <button className="mi-link" onClick={() => set({ brand: "" })}>{f.brand} only ×</button> : null}><Skyline rows={rows} onOpen={setOpen} /></Card>
             <Card title="Shop by shop" sub="Tap to compare the page with one."><Stores list={stores} against={f.against} pick={(against) => set({ against })} /></Card>
             <Card title="Costs more, opened most" sub="Worth a look first."><List rows={toFix(rows)} open={setOpen} empty="Nothing costs more here." /></Card>
             <Card title="Cheaper, opened most" sub="Worth showing in ads."><List rows={bestDeals(rows)} open={setOpen} empty="Nothing is cheaper here." /></Card>
             <Card title="By brand" sub="Typical difference. Tap one to open it."><Sides list={brands} on={f.brand} pick={(brand) => (brand ? open({ title: brand, brand, rows: rowsFor(products, { ...f, brand }) }) : set({ brand }))} /></Card>
             <All rows={rows} open={setOpen} />
           </div>
-          <p className="mi-note">Shelf prices read on {day}, before bank offers, coupons and exchange. Within 1% counts as the same. Amazon prices, and some Flipkart ones, come through Smartprix. Croma and Reliance Digital do not let their prices be read, so they are not here.</p>
+          <p className="mi-note">Shelf prices read on {day} (some a day or two earlier, shown on the product), before bank offers, coupons and exchange. Within 1% counts as the same. A product is matched by model number, or by name and size. Amazon prices, and some Flipkart ones, come through Smartprix. Croma and Reliance Digital do not let their prices be read, so they are not here.</p>
         </div>
       </main>
-      {!view ? null : "row" in view ? <Panel row={view.row} readOn={day} close={close} back={back} /> : <SlicePanel key={`${views.length}:${view.title}`} view={view} vs={vs} only={(brand) => { set({ brand }); close(); }} open={open} close={close} back={back} />}
+      {!view ? null : "check" in view ? <CheckPanel list={review} say={say} busy={busy} problem={problem} close={close} back={back} /> : "row" in view ? <Panel row={view.row} readOn={snapshot.readOn} say={say} busy={busy} problem={problem} close={close} back={back} /> : <SlicePanel key={`${views.length}:${view.title}`} view={view} vs={vs} only={(brand) => { set({ brand }); close(); }} open={open} close={close} back={back} />}
     </div>
   );
 }
