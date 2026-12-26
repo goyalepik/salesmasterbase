@@ -1,10 +1,14 @@
 // Open call rate: how many call requests from shoppers were answered, who still needs a call back, and which products had nobody to answer.
-// Read once from the Cockpit calls and bookings pages. Repeat taps count as one request.
+// Read from the Cockpit calls and bookings pages once, then kept up to date from PostHog (live.ts). Repeat taps count as one request.
 
 /** One line of the Cockpit calls page. at is the time in milliseconds. */
 export type Call = { id: string; at: number; seller: string; store: string; product: string; phone: string; expert: string; status: string; reason: string; outcome: string; seconds: number };
 export type Booking = { at: number; phone: string; name: string; store: string; product: string; expert: string; status: string };
 export type Snapshot = { readAt: string; calls: Call[]; bookings: Booking[] };
+
+/** Starts the stand-in for a shopper whose phone number PostHog does not have. */
+export const NO_NUMBER = "?";
+export const hasNumber = (phone: string) => !phone.startsWith(NO_NUMBER);
 
 /** Taps by one person for one product count as one request while they are no more than this far apart. */
 export const GAP = 30 * 60_000;
@@ -145,7 +149,7 @@ export const csv = (head: string[], rows: (string | number)[][]) => `\uFEFF${[he
 
 export const percent = (x: number | null) => (x === null ? "–" : `${Math.round(x * 100)}%`);
 export const int = (n: number) => n.toLocaleString("en-IN");
-export const phoneOf = (p: string) => p.replace(/^\+91(\d{5})(\d{5})$/, "$1 $2");
+export const phoneOf = (p: string) => (!hasNumber(p) ? "Number not known" : p.replace(/^\+91(\d{5})(\d{5})$/, "$1 $2"));
 export const when = (at: number) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(at);
 export const lasted = (s: number) => (s < 60 ? `${Math.round(s)} sec` : `${Math.round(s / 60)} min`);
 

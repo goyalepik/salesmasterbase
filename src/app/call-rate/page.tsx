@@ -13,7 +13,7 @@ const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
 export const metadata: Metadata = { title: "Open call rate for KAUSTABH · EPIK" };
 export const dynamic = "force-dynamic";
 
-// Call requests from the Cockpit calls page, as a dated snapshot. Holds shoppers' phone numbers: founders and admins only.
+// Call requests from the Cockpit calls page, kept up to date from PostHog. Holds shoppers' phone numbers: founders and admins only.
 export default async function CallRatePage() {
   if (!(await canOpenFounderPages())) return <FoundersOnly title="Open call rate for KAUSTABH" />;
   const { snapshot, problem } = await loadCallRate();

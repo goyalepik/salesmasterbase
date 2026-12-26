@@ -96,6 +96,13 @@ export async function loadAnalysis(days: Period): Promise<Loaded> {
   }
 }
 
+/** One question from another page. Throws when PostHog is not connected or does not answer. */
+export async function askPostHog(name: string, query: q.Query): Promise<unknown> {
+  const access = connect();
+  if (typeof access === "string") throw new PostHogProblem(access);
+  return ask(access, name, query);
+}
+
 const details = new Map<string, { drill: Drill; at: number }>();
 /** The detail behind one number, asked when it is tapped and kept as long as the page's own numbers. */
 export async function loadDrill(look: Look, days: Period): Promise<{ drill: Drill | null; problem: string | null }> {

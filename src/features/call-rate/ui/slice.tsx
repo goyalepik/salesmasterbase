@@ -3,7 +3,7 @@
 import { Download, Phone } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Block, Lines, Rank, SidePanel, type Bit } from "@/features/market/side-panel";
-import { ADVICE, byDay, byHour, count, csv, findings, hourName, hourOf, dayOf, int, lasted, parts, percent, phoneOf, when, type Booking, type Part, type Person, type Request, type Slot } from "../domain";
+import { ADVICE, byDay, byHour, count, csv, findings, hasNumber, hourName, hourOf, dayOf, int, lasted, parts, percent, phoneOf, when, type Booking, type Part, type Person, type Request, type Slot } from "../domain";
 
 // What opens when any number on the call page is tapped: a group of requests broken down, or one person.
 
@@ -81,7 +81,7 @@ export function PersonPanel({ phone, requests, bookings, now, people, names, clo
   const wants = parts(mine, (r) => r.product).map((p) => p.name), name = names.get(phone);
   return (
     <SidePanel title={name ?? phoneOf(phone)} sub={mine.length ? `Last tried ${when(mine[0].last)}` : "Booked a call"} close={close} back={back} id={phone}>
-      <a className="cr-call" href={`tel:${phone}`}><Phone size={14} />Call {phoneOf(phone)}</a>
+      {hasNumber(phone) ? <a className="cr-call" href={`tel:${phone}`}><Phone size={14} />Call {phoneOf(phone)}</a> : null}
       <p className="sp-say">{mine.length ? `Tapped call ${c.taps === 1 ? "once" : `${c.taps} times`}, in ${c.requests === 1 ? "1 request" : `${c.requests} requests`}. ${c.answered ? `${c.answered} answered.` : "Has never reached anyone."} ` : ""}{wants.length ? `Wants ${wants.slice(0, 3).join(", ")}${wants.length > 3 ? ` and ${wants.length - 3} more` : ""}. ` : ""}{next ? `Has a call booked for ${when(next.at)}.` : wait ? "Still needs a call back." : ""}</p>
       {slots.length ? <Block title="Booked calls"><ul className="cr-log">{slots.slice(0, 20).map((b, i) => <li key={i}><i className={b.status === "Done" ? "is-lower" : b.status === "Missed" ? "is-higher" : "is-same"} /><div><b>{b.product || b.store}</b><small>{when(b.at)} · {b.status === "Done" ? "Took place" : b.status}{b.expert ? ` · ${b.expert}` : ""}</small></div></li>)}</ul></Block> : null}
       {mine.length ? <Block title="Every request"><ul className="cr-log">{mine.slice(0, 40).map((r) => <li key={r.id}><i className={r.answered ? "is-lower" : "is-higher"} /><div><b>{r.product || r.store}</b><small>{when(r.first)} · {r.taps === 1 ? "1 tap" : `${r.taps} taps`}{r.product ? ` · ${r.store}` : ""}</small><small>{r.answered ? `Answered${r.expert ? ` by ${r.expert}` : ""}${r.seconds ? `, ${lasted(r.seconds)}` : ""}${r.outcome ? `, ${r.outcome.toLowerCase()}` : ""}` : r.reason}</small></div></li>)}</ul></Block> : null}

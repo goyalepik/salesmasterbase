@@ -4,12 +4,12 @@ import { ArrowRight, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { EpikLogo } from "@/features/brand/epik-logo";
-import { NO_EXPERT, NOT_ASSIGNED, TEAM_STORES, bookingRows, byDay, byHour, callBacks, callRows, count, dayOf, experts, groups, hourOf, int, lasted, percent, phoneOf, reasons, toRebook, when, type Booking, type Call, type Group, type Request } from "../domain";
+import { NO_EXPERT, NOT_ASSIGNED, TEAM_STORES, bookingRows, byDay, byHour, callBacks, callRows, count, dayOf, experts, groups, hasNumber, hourOf, int, lasted, percent, phoneOf, reasons, toRebook, when, type Booking, type Call, type Group, type Request } from "../domain";
 import { Bars, PersonPanel, Save, SlicePanel, Split, dayName, slotHour, type Kind, type View } from "./slice";
 
 // Same look as Market Intel (its market.css is loaded on this page too). Blue = answered, orange = missed.
 
-type Data = { readAt: string; requests: Request[]; answered: Call[]; bookings: Booking[]; team: { phone: string; stores: number; taps: number }[] };
+type Data = { readAt: string; cockpitAt: string; live: boolean; requests: Request[]; answered: Call[]; bookings: Booking[]; team: { phone: string; stores: number; taps: number }[] };
 type Tab = "overview" | "people" | "products" | "stores" | "bookings";
 const TABS: [Tab, string][] = [["overview", "Overview"], ["people", "Call back"], ["products", "Products"], ["stores", "Stores and experts"], ["bookings", "Booked calls"]];
 const PERIODS = [[0, "All"], [30, "30 days"], [7, "7 days"], [1, "24 hours"]] as const;
@@ -38,7 +38,9 @@ export function CallRateApp({ data: whole }: { data: Data }) {
   const [close] = useState(() => () => setViews([]));
   const now = Date.parse(data.readAt), from = days ? now - days * DAY : 0;
   const rows = useMemo(() => data.requests.filter((r) => r.first >= from), [data, from]);
-  const people = useMemo(() => callBacks(rows, data.requests, data.bookings, now), [rows, data, now]);
+  // Without a phone number nobody can call back, so those people are only counted.
+  const missedAll = useMemo(() => callBacks(rows, data.requests, data.bookings, now), [rows, data, now]);
+  const people = useMemo(() => missedAll.filter((p) => hasNumber(p.phone)), [missedAll]), noNumber = missedAll.length - people.length;
   const owed = useMemo(() => new Set(people.map((p) => p.phone)), [people]);
   const products = useMemo(() => groups(rows, "product", owed), [rows, owed]), stores = useMemo(() => groups(rows, "store", owed), [rows, owed]);
   const staff = useMemo(() => experts(data.answered.filter((c) => c.at >= from)), [data, from]);
@@ -58,14 +60,14 @@ export function CallRateApp({ data: whole }: { data: Data }) {
 
   const fPeople = people.filter((p) => hit(p.phone, p.name, ...p.products, ...p.stores)); if (!byTaps) fPeople.sort((a, b) => b.last - a.last);
   const fProducts = (onlyNobody ? nobody : products).filter((g) => hit(g.name, ...g.stores)), fLost = rebook.filter((r) => hit(r.phone, r.name, ...r.slots.flatMap((b) => [b.product, b.store])));
-  const readAt = when(now), noExpert = why.filter((r) => r.name === NO_EXPERT || r.name === NOT_ASSIGNED).reduce((t, r) => t + r.n, 0);
+  const readAt = when(now), cockpitAt = when(Date.parse(data.cockpitAt)), noExpert = why.filter((r) => r.name === NO_EXPERT || r.name === NOT_ASSIGNED).reduce((t, r) => t + r.n, 0);
 
   return (
     <div className="mi pd cr">
       <header className="mi-nav">
         <Link href="/" className="mi-brand" aria-label="EPIK home"><EpikLogo height={15} className="text-[#00239b]" /><span>Open call rate</span></Link>
         <nav className="mi-tabs" aria-label="Pages">{TABS.map(([id, label]) => <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => go(id)}>{label}</button>)}</nav>
-        <div className="mi-nav-end"><span className="mi-edition">Read {readAt}</span></div>
+        <div className="mi-nav-end"><span className="mi-edition">{data.live ? `Up to date, ${readAt}` : `Read ${readAt}`}</span></div>
       </header>
       <main className="mi-main">
         <div className="mi-page">
@@ -101,14 +103,14 @@ export function CallRateApp({ data: whole }: { data: Data }) {
           ) : null}
 
           {tab === "people" ? (
-            <Card title={`${int(fPeople.length)} people to call back`} sub="Their last request was missed and nobody has spoken to them since." className="mi-table-card" end={<div className="cr-tools"><div className="mi-seg" role="radiogroup" aria-label="Sort"><button role="radio" aria-checked={byTaps} onClick={() => setByTaps(true)}>Most taps</button><button role="radio" aria-checked={!byTaps} onClick={() => setByTaps(false)}>Newest</button></div><Save name="call-back-list" head={["Phone", "Name", "Products", "Stores", "Taps", "Missed requests", "Last tried", "Why missed", "Reached anyone before", "Booked for"]} rows={() => fPeople.map((p) => [phoneOf(p.phone), p.name, p.products.join("; "), p.stores.join("; "), p.taps, p.missed, when(p.last), p.reason, p.spokeBefore ? "Yes" : "No", p.booking ? when(p.booking.at) : ""])} /></div>}>
+            <Card title={`${int(fPeople.length)} people to call back`} sub={`Their last request was missed and nobody has spoken to them since.${noNumber ? ` ${int(noNumber)} more have no phone number in PostHog.` : ""}`} className="mi-table-card" end={<div className="cr-tools"><div className="mi-seg" role="radiogroup" aria-label="Sort"><button role="radio" aria-checked={byTaps} onClick={() => setByTaps(true)}>Most taps</button><button role="radio" aria-checked={!byTaps} onClick={() => setByTaps(false)}>Newest</button></div><Save name="call-back-list" head={["Phone", "Name", "Products", "Stores", "Taps", "Missed requests", "Last tried", "Why missed", "Reached anyone before", "Booked for"]} rows={() => fPeople.map((p) => [phoneOf(p.phone), p.name, p.products.join("; "), p.stores.join("; "), p.taps, p.missed, when(p.last), p.reason, p.spokeBefore ? "Yes" : "No", p.booking ? when(p.booking.at) : ""])} /></div>}>
               <Table head={["Person", "Wants", "Store", "Taps", "Last tried", "Why missed", "Booked for"]} total={fPeople.length} more={more} setMore={setMore}>{cut(fPeople).map((p) => <tr key={p.phone} onClick={() => open({ phone: p.phone })}><td><button className="mi-td-name"><span>{phoneOf(p.phone)}</span>{p.name ? <small>{p.name}</small> : null}</button></td><td className="cr-wide" title={p.products.join(", ")}>{p.products[0] ?? <span className="pd-none">No product</span>}{p.products.length > 1 ? ` +${p.products.length - 1}` : ""}</td><td>{p.stores[0]}</td><td><b>{p.taps}</b></td><td>{when(p.last)}</td><td>{p.reason}</td><td>{p.booking ? when(p.booking.at) : <span className="pd-none">–</span>}</td></tr>)}</Table>
             </Card>
           ) : null}
 
           {tab === "products" ? (
-            <Card title={`${int(fProducts.length)} products`} sub={`${int(nobody.length)} have had no call answered. Tap one for the people waiting.`} className="mi-table-card" end={<div className="cr-tools"><div className="mi-seg" role="radiogroup" aria-label="Show"><button role="radio" aria-checked={!onlyNobody} onClick={() => setOnlyNobody(false)}>All</button><button role="radio" aria-checked={onlyNobody} onClick={() => setOnlyNobody(true)}>No call answered</button></div><Save name="products-open-call-rate" head={["Product", "Stores", "Requests", "Answered", "Missed", "Open call rate", "No expert online", "People to call back", "Answered by"]} rows={() => fProducts.map((g) => [g.name, g.stores.join("; "), g.requests, g.answered, g.missed, percent(g.rate), g.noExpert, g.waiting, g.experts.join("; ") || "Nobody"])} /></div>}>
-              <Table head={["Product", "Requests", "Answered", "Rate", "No expert online", "To call back", "Answered by"]} total={fProducts.length} more={more} setMore={setMore}>{cut(fProducts).map((g) => <tr key={g.name} onClick={() => openProduct(g)}><td><button className="mi-td-name" title={g.name}><span>{g.name}</span></button></td><td><b>{g.requests}</b></td><td>{g.answered}</td><td><span className="cr-rate"><Split g={g} />{percent(g.rate)}</span></td><td>{g.noExpert}</td><td>{g.waiting}</td><td className="cr-wide">{g.experts.length ? g.experts.slice(0, 2).join(", ") + (g.experts.length > 2 ? ` +${g.experts.length - 2}` : "") : <b className="pd-gap is-higher">Nobody</b>}</td></tr>)}</Table>
+            <Card title={`${int(fProducts.length)} products`} sub={`${int(nobody.length)} have had no call answered. Tap one for the people waiting.`} className="mi-table-card" end={<div className="cr-tools"><div className="mi-seg" role="radiogroup" aria-label="Show"><button role="radio" aria-checked={!onlyNobody} onClick={() => setOnlyNobody(false)}>All</button><button role="radio" aria-checked={onlyNobody} onClick={() => setOnlyNobody(true)}>No call answered</button></div><Save name="products-open-call-rate" head={["Product", "Stores", "Requests", "Answered", "Missed", "Open call rate", "No expert online", "People to call back", "Answered by"]} rows={() => fProducts.map((g) => [g.name, g.stores.join("; "), g.requests, g.answered, g.missed, percent(g.rate), g.noExpert, g.waiting, g.experts.join("; ") || (g.answered ? "Not known" : "Nobody")])} /></div>}>
+              <Table head={["Product", "Requests", "Answered", "Rate", "No expert online", "To call back", "Answered by"]} total={fProducts.length} more={more} setMore={setMore}>{cut(fProducts).map((g) => <tr key={g.name} onClick={() => openProduct(g)}><td><button className="mi-td-name" title={g.name}><span>{g.name}</span></button></td><td><b>{g.requests}</b></td><td>{g.answered}</td><td><span className="cr-rate"><Split g={g} />{percent(g.rate)}</span></td><td>{g.noExpert}</td><td>{g.waiting}</td><td className="cr-wide">{g.experts.length ? g.experts.slice(0, 2).join(", ") + (g.experts.length > 2 ? ` +${g.experts.length - 2}` : "") : g.answered ? <span className="pd-none">Not known</span> : <b className="pd-gap is-higher">Nobody</b>}</td></tr>)}</Table>
             </Card>
           ) : null}
 
@@ -117,7 +119,7 @@ export function CallRateApp({ data: whole }: { data: Data }) {
               <Card title="Stores" sub="Most missed first. Tap one." className="mi-table-card" end={<Save name="stores-open-call-rate" head={["Store", "Requests", "Answered", "Missed", "Open call rate", "No expert online", "People to call back"]} rows={() => stores.map((g) => [g.name, g.requests, g.answered, g.missed, percent(g.rate), g.noExpert, g.waiting])} />}>
                 <Table head={["Store", "Requests", "Missed", "Rate", "No expert online"]} total={0} more setMore={setMore}>{stores.map((g) => <tr key={g.name} onClick={() => show(g.name, rows.filter((r) => r.store === g.name))}><td><button className="mi-td-name"><span>{g.name}</span></button></td><td><b>{g.requests}</b></td><td>{g.missed}</td><td><span className="cr-rate"><Split g={g} />{percent(g.rate)}</span></td><td>{g.noExpert}</td></tr>)}</Table>
               </Card>
-              <Card title="Experts" sub="Every answered call. Short means under 30 seconds. Tap one." className="mi-table-card">
+              <Card title="Experts" sub={`Answered calls up to ${cockpitAt}. Short means under 30 seconds. Tap one.`} className="mi-table-card">
                 <Table head={["Expert", "Answered", "Average", "Short"]} total={0} more setMore={setMore}>{staff.map((e) => <tr key={e.name} onClick={() => show(`Calls by ${e.name}`, all.calls.filter((r) => r.expert === e.name), "calls")}><td><button className="mi-td-name"><span>{e.name}</span></button></td><td><b>{e.calls}</b></td><td>{lasted(e.seconds)}</td><td>{e.short}</td></tr>)}</Table>
               </Card>
               <Card title="Numbers left out as team or test" sub={`They called ${TEAM_STORES} or more stores, or are one digit repeated. Check none is a customer.`} className="mi-table-card">
@@ -134,12 +136,12 @@ export function CallRateApp({ data: whole }: { data: Data }) {
                 <button className="sp-tile" onClick={() => booked("Cancelled booked calls", past.filter((b) => b.status === "Cancelled"))}><span>Cancelled</span><b>{int(past.length - due)}</b><small>left out of the rate</small></button>
                 <button className="sp-tile" onClick={() => booked("Coming up", upcoming)}><span>Coming up</span><b>{int(upcoming.length)}</b><small>booked after {readAt}</small></button>
               </div>
-              <Card title={`${int(fLost.length)} people to rebook`} sub="Their booked call was missed, and nobody has spoken to them since. Newest first." className="mi-table-card" end={<Save name="people-to-rebook" head={["Phone", "Name", "Booked for", "Product", "Store", "Expert", "Missed bookings"]} rows={() => fLost.map((r) => [phoneOf(r.phone), r.name, when(r.slots[0].at), r.slots[0].product, r.slots[0].store, r.slots[0].expert, r.slots.length])} />}>
+              <Card title={`${int(fLost.length)} people to rebook`} sub={`Their booked call was missed, and nobody has spoken to them since. Bookings are up to ${cockpitAt}.`} className="mi-table-card" end={<Save name="people-to-rebook" head={["Phone", "Name", "Booked for", "Product", "Store", "Expert", "Missed bookings"]} rows={() => fLost.map((r) => [phoneOf(r.phone), r.name, when(r.slots[0].at), r.slots[0].product, r.slots[0].store, r.slots[0].expert, r.slots.length])} />}>
                 <Table head={["Person", "Booked for", "Product", "Store", "Expert", "Missed"]} total={fLost.length} more={more} setMore={setMore}>{cut(fLost).map((r) => { const b = r.slots[0]; return <tr key={r.phone} onClick={() => open({ phone: r.phone })}><td><button className="mi-td-name"><span>{phoneOf(r.phone)}</span>{r.name ? <small>{r.name}</small> : null}</button></td><td>{when(b.at)}</td><td className="cr-wide">{b.product || <span className="pd-none">No product</span>}</td><td>{b.store}</td><td>{b.expert || <b className="pd-gap is-higher">Nobody</b>}</td><td>{r.slots.length}</td></tr>; })}</Table>
               </Card>
             </>
           ) : null}
-          <p className="mi-note">Read from the Cockpit calls and booked calls pages on {readAt}. A request is answered if any tap in it was answered. A product with no answer may still have an expert assigned who was offline. {team ? "Team and test numbers are included." : `${whole.team.length} numbers that look like team or test phones are left out.`}</p>
+          <p className="mi-note">{data.live ? `Calls up to ${cockpitAt} are from the Cockpit. Later calls come from PostHog, read again every 15 minutes. PostHog sees about 9 in 10 calls, and does not know expert names, call results or new bookings.` : `Read from the Cockpit on ${cockpitAt}. PostHog did not answer just now, so later calls are missing.`} A request is answered if any tap in it was answered. A product with no answer may still have an expert assigned who was offline. {team ? "Team and test numbers are included." : `${whole.team.length} numbers that look like team or test phones are left out.`}</p>
         </div>
       </main>
       {!view ? null : "phone" in view

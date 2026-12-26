@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { branch, readLiveCalls, sameNames } from "../src/features/call-rate/live";
 import test from "node:test";
-import { ADVICE, bookingRows, byDay, callBacks, cell, count, experts, findings, groups, parts, peak, reasons, teamPhones, toRebook, toRequests, type Booking, type Call } from "../src/features/call-rate/domain";
+import { hasNumber, phoneOf, ADVICE, bookingRows, byDay, callBacks, cell, count, experts, findings, groups, parts, peak, reasons, teamPhones, toRebook, toRequests, type Booking, type Call } from "../src/features/call-rate/domain";
 
 const T = Date.parse("2026-12-23T10:00:00+05:30"), MIN = 60_000;
 let n = 0;
@@ -73,4 +74,17 @@ test("findings name what stands out and stay quiet for tiny groups", () => {
 test("booked calls read as took place or missed", () => {
   const b = (status: string): Booking => ({ at: T, phone: "1", name: "", store: "S", product: "", expert: "Asha", status });
   assert.deepEqual(bookingRows([b("Done"), b("Missed"), b("Cancelled")]).map((r) => [r.answered, r.reason]), [[true, ""], [false, "Missed"], [false, "Cancelled"]]);
+});
+
+test("live calls from PostHog read like Cockpit calls", () => {
+  const at = T / 1000, row = (over: Record<number, unknown>) => Object.assign(["id", at, "Curioso Store", "Curioso Store", "curioso-store-kormangala-store", "Phone A", "9000000001", "person", 0, 0, 0, "", 0], over);
+  const read = (over: Record<number, unknown>, now = T + 60 * MIN) => readLiveCalls([row(over)], now)[0];
+  assert.deepEqual([read({ 8: 1, 10: 90 }).status, read({ 8: 1, 10: 90 }).store, read({ 8: 1 }).phone], ["Answered", "Kormangala Store", "+919000000001"]);
+  assert.deepEqual([read({ 11: "no_agent_online" }).status, read({ 11: "no_agent_online" }).reason], ["Missed", "No expert online"]);
+  assert.equal(read({}).status, "Left before an answer"); assert.equal(read({ 12: 1 }).status, "Failed");
+  assert.equal(read({}, T + MIN), undefined, "still ringing");
+  assert.equal(hasNumber(read({ 6: "" }).phone), false); assert.equal(phoneOf(read({ 6: "" }).phone), "Number not known");
+  assert.equal(branch("The Curioso", "the-curioso"), "The Curioso");
+  assert.equal(sameNames([call("1", 0, "Missed", { seller: "Channel 9", store: "Channel 9" })], [call("2", 0, "Missed", { seller: "Channel 9", store: "Channell Nine" })])[0].store, "Channell Nine");
+  assert.deepEqual(readLiveCalls(null, T), []);
 });
