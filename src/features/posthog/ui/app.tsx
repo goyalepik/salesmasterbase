@@ -6,12 +6,16 @@ import { PERIODS, comparable, dayLabel, dropInsights, duration, fair, foundNothi
 import type { Look } from "../drill";
 import type { Loaded } from "../load";
 import type { FunnelId } from "../queries";
+import type { Why } from "../why";
 import { DrillHost, Tap } from "./drill";
+import { WhyTab } from "./why";
 
 // Same look as Market Intel (its market.css is loaded on this page too), so the two read as one product.
 
-export type Tab = "dropoff" | "transcripts";
+export type Tab = "why" | "dropoff" | "transcripts";
+export const readTab = (raw: unknown): Tab => TABS.find((t) => t.id === raw)?.id ?? "why";
 const TABS: { id: Tab; label: string; lede: string }[] = [
+  { id: "why", label: "Why they leave", lede: "What stopped people from buying, tested against what they did on the website." },
   { id: "dropoff", label: "Drop-off", lede: "From visiting the website to adding to cart to buying." },
   { id: "transcripts", label: "Transcript analysis", lede: "What shoppers type in search, and how their video calls end." },
 ];
@@ -130,22 +134,22 @@ function Bar({ tab, days, note }: { tab: Tab; days: Period; note?: string }) {
   );
 }
 
-export function PostHogApp({ loaded, tab, days }: { loaded: Loaded; tab: Tab; days: Period }) {
+export function PostHogApp({ loaded, why, tab, days }: { loaded: Loaded; why: Why | null; tab: Tab; days: Period }) {
   const { analysis: a, readAt, problem } = loaded, d = fullDays(days, new Date()), now = TABS.find((t) => t.id === tab)!;
   const time = readAt ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(readAt) : null;
   return (
     <div className="mi ph">
       <Bar tab={tab} days={days} note={time ? `Read from PostHog at ${time}` : undefined} />
       <main className="mi-main">
-        {a ? (
+        {a || why ? (
           <div className="mi-page">
             <header className="mi-head">
               <div className="mi-head-text"><h1>PostHog Analysis</h1><p><b>Atishay-Bhavya</b> · {now.lede}</p></div>
               <div className="mi-head-right"><span className="mi-edition">{dayLabel(d.from)} to {dayLabel(d.to)}</span><nav className="mi-seg ph-seg" aria-label="Period">{PERIODS.map((p) => <Link key={p} href={href(tab, p)} aria-current={p === days ? "true" : undefined}>{p} days</Link>)}</nav></div>
             </header>
             {problem ? <p className="ph-problem" role="status">{problem} Showing numbers read at {time}.</p> : null}
-            <DrillHost key={`${tab}${days}`} days={days} period={`${dayLabel(d.from)} to ${dayLabel(d.to)}`}>{tab === "dropoff" ? <DropOff a={a} /> : <Transcripts a={a} />}</DrillHost>
-            <p className="mi-note">Tap any bar, step or name to see who, where and when. {tab === "dropoff" ? "Bought means an online payment PostHog saw. Cash on delivery and orders taken by CDEs are not in it, so real sales are higher. " : "PostHog does not store the words spoken on calls. "}Every PostHog link opens the same numbers in PostHog.</p>
+            {why ? <WhyTab why={why} period={`${dayLabel(d.from)} to ${dayLabel(d.to)}`} /> : a ? <><DrillHost key={`${tab}${days}`} days={days} period={`${dayLabel(d.from)} to ${dayLabel(d.to)}`}>{tab === "dropoff" ? <DropOff a={a} /> : <Transcripts a={a} />}</DrillHost>
+            <p className="mi-note">Tap any bar, step or name to see who, where and when. {tab === "dropoff" ? "Bought means an online payment PostHog saw. Cash on delivery and orders taken by CDEs are not in it, so real sales are higher. " : "PostHog does not store the words spoken on calls. "}Every PostHog link opens the same numbers in PostHog.</p></> : null}
           </div>
         ) : <div className="mi-missing"><h1>PostHog Analysis</h1><p>{problem}</p></div>}
       </main>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { comparable, dropInsights, duration, foundNothing, fullDays, lastWeek, hidePersonal, lookedNotAdded, lost, pct, readDaily, readOutcomes, readPeriod, readProducts, readSearches, readSplits, readSteps, voiceInsights, type Analysis } from "../src/features/posthog/domain";
 import { drillLines, readDrill, whereFor, type Look } from "../src/features/posthog/drill";
+import { apart, luck, readWhy, type Answers } from "../src/features/posthog/why";
 import * as q from "../src/features/posthog/queries";
 
 const d = { from: "2026-12-01", to: "2026-12-07" };
@@ -125,4 +126,48 @@ test("detail keeps PostHog's counts, all 24 hours, and says nothing broken", () 
   assert.ok(x.advice); assert.ok(drillLines(x).includes("A is the top store, with 7 people (70%)."));
   for (const l of drillLines(x)) assert.doesNotMatch(l, /NaN|undefined|Infinity|null/);
   assert.deepEqual(drillLines(readDrill([], [], { kind: "pay", key: "x" }, "l")), []);
+});
+
+const answers = (over: Partial<Answers> = {}): Answers => ({
+  furthest: [["none", "false", "true", 20], ["number", "true", "false", 5000], ["code", "false", "false", 600], ["checkout", "true", "false", 3000], ["checkout", "false", "true", 200], ["address", "true", "false", 500], ["pay", "true", "false", 2000], ["pay", "false", "true", 300], ["paid", "false", "false", 100]],
+  numberBox: [[4, 900]], address: [["true", 6000, 2700, 850, 1200, 500], ["false", 3400, 2000, 200, 400, 100]],
+  change: [["true", 0, 2046, 1033], ["true", 1, 2586, 1135], ["false", 0, 1357, 744]],
+  payment: [["true", 1, 0, 1, 0, 1400, 7], ["true", 1, 0, 1, 1, 600, 1], ["false", 1, 0, 1, 0, 400, 12], ["false", 0, 0, 0, 0, 500, 60], ["false", 0, 0, 0, 1, 200, 20], ["false", 0, 1, 1, 0, 400, 2]],
+  landing: [["meta", 0, 140000, 59000, 17000], ["meta", 1, 35000, 4000, 40], ["google", 0, 300000, 110000, 12000]], homeAds: [["Brand film", 30000, 6]], idle: [[500000, 220000]],
+  pace: [["fast", 9000, 54], ["middle", 10000, 78], ["slow", 2300, 48]], talk: [["false", 0, 8000, 97], ["false", 1, 190, 11]], noCall: [[7000, 6000]],
+  speed: [["google", 0, 46000, 2400], ["google", 1, 6000, 320]], surprise: [[4000, 120]], soldOut: [[190000, 4700]], price: [[25, 19]], ...over,
+});
+const links = new Proxy({} as Record<keyof Answers, string>, { get: () => "https://example.test" });
+
+test("people who tapped Buy now are each counted once, and the stops add up", () => {
+  const w = readWhy(answers(), links);
+  assert.equal(w.wanted, 11720);
+  assert.equal(w.stops.reduce((t, s) => t + s.people, 0), w.wanted);
+  assert.equal(w.paid, 100);
+});
+
+test("each reason carries its own proof, and no line prints a broken number", () => {
+  const w = readWhy(answers(), links);
+  assert.deepEqual(w.reasons.map((r) => r.id).sort(), ["address", "home", "idle", "inapp", "lakh", "number", "pace", "price", "talk"]);
+  const inapp = w.reasons.find((r) => r.id === "inapp")!;
+  assert.deepEqual(inapp.sides.map((s) => [s.part, s.whole]), [[8, 2000], [12, 400]], "only visitors from the same ads are compared");
+  assert.match(inapp.more[0], /about 52 more buyers/);
+  assert.match(w.reasons.find((r) => r.id === "address")!.more[0], /50% saved an address in the 6 days before it, 44%/);
+  assert.deepEqual(w.not.map((n) => n.title), ["Slow pages", "A higher price at checkout", "Sold out products", "EMI itself"]);
+  assert.doesNotMatch(JSON.stringify(w), /NaN|undefined|Infinity/);
+});
+
+test("a reason disappears when the numbers stop supporting it", () => {
+  const same = readWhy(answers({ payment: [["true", 1, 0, 1, 0, 1000, 30], ["false", 1, 0, 1, 1, 1000, 30], ["false", 0, 1, 1, 1, 200, 2]], price: [[25, 13]], speed: [["google", 0, 46000, 2400], ["google", 1, 6000, 150]] }), links);
+  for (const id of ["inapp", "lakh", "price"]) assert.ok(!same.reasons.some((r) => r.id === id), id);
+  assert.ok(!same.not.some((n) => n.title === "Slow pages"));
+  const empty = readWhy(Object.fromEntries(Object.keys(answers()).map((k) => [k, []])) as unknown as Answers, links);
+  assert.deepEqual([empty.reasons, empty.not, empty.short], [[], [], []]);
+});
+
+test("luck and gaps are worked out properly", () => {
+  assert.equal(luck(2, 2), 0.25);
+  assert.ok(luck(19, 25) < 0.01 && luck(13, 25) > 0.4);
+  assert.equal(apart({ label: "", part: 1, whole: 10 }, { label: "", part: 9, whole: 10 }), 0, "too few people to say");
+  assert.ok(apart({ label: "", part: 12, whole: 400 }, { label: "", part: 8, whole: 2000 }) > 3);
 });

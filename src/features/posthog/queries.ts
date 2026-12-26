@@ -15,7 +15,7 @@ type Step = Record<string, unknown>;
 export type Query = Record<string, unknown> & { kind: string };
 
 const list = (events: string[]) => events.map((e) => `'${e}'`).join(", ");
-const is = (events: string[]) => `event IN (${list(events)})`;
+export const is = (events: string[]) => `event IN (${list(events)})`;
 const one = (event: string, name: string, properties: unknown[] = []): Step => ({ kind: "EventsNode", event, name: event, custom_name: name, properties });
 const either = (events: string[], name: string): Step => ({ kind: "EventsNode", event: null, custom_name: name, properties: [{ type: "hogql", key: is(events) }] });
 
@@ -49,8 +49,8 @@ export const dailyTrend = (d: Days): Query => ({
 });
 
 /** The same IST days for SQL. */
-const during = (d: Days) => `toDate(toTimeZone(timestamp, 'Asia/Kolkata')) BETWEEN toDate('${d.from}') AND toDate('${d.to}') AND timestamp >= toDateTime('${d.from} 00:00:00', 'Asia/Kolkata')`;
-const sql = (query: string): Query => ({ kind: "HogQLQuery", query });
+export const during = (d: Days) => `toDate(toTimeZone(timestamp, 'Asia/Kolkata')) BETWEEN toDate('${d.from}') AND toDate('${d.to}') AND timestamp >= toDateTime('${d.from} 00:00:00', 'Asia/Kolkata')`;
+export const sql = (query: string): Query => ({ kind: "HogQLQuery", query });
 
 /** Per product: people who opened it, and how many of those same people added it. */
 export const productSql = (d: Days) => sql(`SELECT name, countIf(views > 0) AS opened, countIf(views > 0 AND carts > 0) AS added

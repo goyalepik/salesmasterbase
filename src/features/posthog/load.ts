@@ -4,6 +4,8 @@ import { log } from "@/lib/log";
 import { fullDays, readDaily, readOutcomes, readProducts, readSearches, readSplits, readSteps, type Analysis, type Period } from "./domain";
 import { readDrill, whereFor, type Drill, type Look } from "./drill";
 import * as q from "./queries";
+import { readWhy, type Answers, type Why } from "./why";
+import * as w from "./why-queries";
 
 // Reads PostHog with a personal API key that stays on the server. Read-only: the only call is /query.
 // There is no sample data: without a working key the page says what is missing.
@@ -41,20 +43,22 @@ async function ask({ key, project, host }: Access, name: string, query: q.Query)
   return body.results;
 }
 
+/** Three at a time: PostHog allows only a few queries at once. */
+async function askAll<N extends string>(access: Access, questions: Record<N, q.Query>): Promise<Record<N, unknown>> {
+  const answers = {} as Record<N, unknown>, queue = Object.keys(questions) as N[];
+  await Promise.all([0, 1, 2].map(async () => { for (let n = queue.shift(); n; n = queue.shift()) answers[n] = await ask(access, n, questions[n]); }));
+  return answers;
+}
+
 async function read(access: Access, days: Period, now: Date): Promise<Analysis> {
   const d = fullDays(days, now);
   const questions = {
     main: q.mainFunnel(d), before: q.mainFunnel(fullDays(days, now, 1)), source: q.sourceFunnel(d), device: q.deviceFunnel(d), checkout: q.checkoutFunnel(d), calls: q.callFunnel(d),
     login: q.loginFunnel(d), callers: q.callerFunnel(d), daily: q.dailyTrend(d), products: q.productSql(d), searches: q.searchSql(d), outcomes: q.outcomeSql(d),
   };
-  type Name = keyof typeof questions;
-  const names = Object.keys(questions) as Name[];
-  const answers = {} as Record<Name, unknown>;
-  // Three at a time: PostHog allows only a few queries at once.
-  const queue = [...names];
-  await Promise.all([0, 1, 2].map(async () => { for (let n = queue.shift(); n; n = queue.shift()) answers[n] = await ask(access, n, questions[n]); }));
+  const answers = await askAll(access, questions);
 
-  const link = (n: Name) => q.posthogLink(access.host, access.project, questions[n]);
+  const link = (n: keyof typeof questions) => q.posthogLink(access.host, access.project, questions[n]);
   const three = ["Visited", "Added to cart", "Bought"];
   return {
     main: readSteps(answers.main, three), before: readSteps(answers.before, three), sources: readSplits(answers.source), devices: readSplits(answers.device),
@@ -113,5 +117,28 @@ export async function loadDrill(look: Look, days: Period): Promise<{ drill: Dril
   } catch (error) {
     if (!(error instanceof PostHogProblem)) log("error", "posthog_drill_failed", { error: error instanceof Error ? error.message : "unknown" });
     return { drill: null, problem: error instanceof PostHogProblem ? error.message : "PostHog did not answer in time. Try again in a minute." };
+  }
+}
+
+const reasons = new Map<string, { why: Why; readAt: number }>(), thinking = new Map<string, Promise<Why>>();
+/** Why people leave: its own read, so the other tabs do not wait for it. */
+export async function loadWhy(days: Period): Promise<{ why: Why | null; readAt: number | null; problem: string | null }> {
+  const access = connect();
+  if (typeof access === "string") return { why: null, readAt: null, problem: access };
+  const d = fullDays(days, new Date()), slot = `${days}:${d.to}`, have = reasons.get(slot);
+  if (have && Date.now() - have.readAt < KEEP_MS) return { ...have, problem: null };
+  const questions: Record<keyof Answers, q.Query> = {
+    furthest: w.furthestSql(d), numberBox: w.numberBoxSql(d), address: w.addressSql(d), change: w.checkoutChangeSql(), payment: w.paymentSql(d), landing: w.landingSql(d), homeAds: w.homeAdsSql(d), idle: w.idleSql(d),
+    pace: w.paceSql(d), talk: w.talkSql(d), noCall: w.noCallSql(d), speed: w.speedSql(d), surprise: w.surpriseSql(d), soldOut: w.soldOutSql(d), price: w.priceSql(d),
+  };
+  try {
+    const job = thinking.get(slot) ?? askAll(access, questions).then((answers) => readWhy(answers, Object.fromEntries(Object.entries(questions).map(([n, x]) => [n, q.posthogLink(access.host, access.project, x)])) as Record<keyof Answers, string>)).finally(() => thinking.delete(slot));
+    thinking.set(slot, job);
+    const fresh = { why: await job, readAt: Date.now() };
+    reasons.set(slot, fresh);
+    return { ...fresh, problem: null };
+  } catch (error) {
+    if (!(error instanceof PostHogProblem)) log("error", "posthog_why_failed", { error: error instanceof Error ? error.message : "unknown" });
+    return { why: have?.why ?? null, readAt: have?.readAt ?? null, problem: error instanceof PostHogProblem ? error.message : "PostHog did not answer in time. Refresh in a minute." };
   }
 }
