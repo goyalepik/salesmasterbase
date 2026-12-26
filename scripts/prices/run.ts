@@ -146,7 +146,7 @@ function build() {
   for (const { store, items } of shops) {
     // Only listings that name the brand's first word can match: far fewer to compare.
     const index = new Map<string, Listing[]>();
-    for (const item of items) for (const w of new Set(words(`${item.title} ${slugOf(item.url)}`))) index.set(w, [...(index.get(w) ?? []).slice(-6000), item]);
+    for (const item of items) for (const w of new Set(words(`${item.title} ${slugOf(item.url)}`))) { const list = index.get(w); if (list) list.push(item); else index.set(w, [item]); }
     for (const own of owns) {
       const near = new Set((ALIAS[own.brand.toLowerCase()] ?? [words(own.brand)[0] ?? ""]).flatMap((w) => index.get(w) ?? []));
       const match = bestMatch(own, [...near]);

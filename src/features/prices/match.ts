@@ -15,7 +15,16 @@ const ACCESSORY = /\b(case|cover|refill|replacement|spare|compatible with|suitab
 const USED = /\b(refurbished|renewed|pre-?owned|used|open box|unboxed)\b/i;
 const BRAND_ALIAS: Record<string, string[]> = { xiaomi: ["xiaomi", "mi", "redmi", "mijia"], "a o smith": ["ao smith", "a o smith", "aosmith"], aquaguard: ["aquaguard", "eureka forbes"], "eureka forbes": ["aquaguard", "eureka forbes"] };
 
-const plain = (s: string) => s.toLowerCase().replace(/ultra[- ]?hd/g, "uhd").replace(/([a-z]{2}|[a-z]\d{1,3})\+(?![a-z0-9])/g, (m, w: string) => (/hd$|r10$/.test(w) ? w : `${w} plus`)).replace(/[’'"]/g, "").replace(/[³]/g, "3").replace(/(\d),(\d{3})/g, "$1$2");
+/** A scan compares every product with thousands of titles, so each title is worked out once. */
+function once<T>(work: (s: string) => T): (s: string) => T {
+  const seen = new Map<string, T>();
+  return (s) => {
+    let v = seen.get(s);
+    if (v === undefined) { if (seen.size > 50_000) seen.clear(); v = work(s); seen.set(s, v); }
+    return v;
+  };
+}
+const plain = once((s: string) => s.toLowerCase().replace(/ultra[- ]?hd/g, "uhd").replace(/([a-z]{2}|[a-z]\d{1,3})\+(?![a-z0-9])/g, (m, w: string) => (/hd$|r10$/.test(w) ? w : `${w} plus`)).replace(/[’'"]/g, "").replace(/[³]/g, "3").replace(/(\d),(\d{3})/g, "$1$2"));
 /** Names in capitals ("OV 81 ZN SCN"): short codes that tell two models apart. */
 const COMMON_CAPS = new Set("RO UV UF TV LED OLED QLED ANC AI HEPA SCMT HD UHD FHD PC GPS LTE USB BT TWS ENC RAM SSD HDD GB TB WI FI MM CM KG BLDC AC DC RGB ASUS TUF ROG OPPO POCO LG JBL HP MSI TCL AGARO ECOVACS IQOO BRAVIA BOSCH SONY KAFF PHILIPS AMOLED UVC TDS OTG SMART PRO MAX NEW KENT AO".split(" "));
 const capitals = (s: string) => (s.match(/\b[A-Z]{2,8}\b/g) ?? []).filter((w) => !COMMON_CAPS.has(w)).map((w) => w.toLowerCase());
@@ -25,8 +34,8 @@ const STRICT_CODE = /asus|kaff|^hp$|lenovo|dell|acer|msi/i;
 
 /** Joins a number to its unit ("256 GB" -> "256gb") so sizes are one word. */
 const joinUnits = (s: string) => s.replace(/(\d)\s*-?\s*(gb|tb|kg|litres?|ltr|l|inch|cm|mm|w|watts?|ton|star|stage|kpa|pa|hz|mah|db|channel|burner|mp|hours?)\b/g, "$1$2");
-export const words = (s: string): string[] => joinUnits(plain(s)).replace(/[^a-z0-9.]+/g, " ").split(" ").map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
-export const squash = (s: string) => plain(s).replace(/[^a-z0-9]/g, "");
+export const words: (s: string) => string[] = once((s) => joinUnits(plain(s)).replace(/[^a-z0-9.]+/g, " ").split(" ").map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean));
+export const squash = once((s: string) => plain(s).replace(/[^a-z0-9]/g, ""));
 
 /** An address loses its decimal points: "6-5-litres" is 6.5 litres. */
 const unslug = (slug: string) => slug.replace(/(\d+)-(\d)-(?=(l|litres?|ltrs?|kg|inch|cm|ton)\b)/g, "$1.$2 ").replace(/-/g, " ");
@@ -40,28 +49,28 @@ export function fullText(own: Pick<Own, "name" | "url" | "size">): string {
 }
 
 /** Maker's model codes: letters and digits together, long enough to be unique (FHP1412Z5O, NN-ST266BFDG, MG7707/15). */
-export function modelCodes(name: string): string[] {
+export const modelCodes: (name: string) => string[] = once((name) => {
   const out = new Set<string>();
   for (const raw of plain(name).replace(/[|,()[\]:;]+/g, " ").split(/\s+/)) {
     const t = raw.replace(/[^a-z0-9]/g, "");
     if (t.length < 5 || !/[a-z]/.test(t) || !/\d/.test(t)) continue;
-    if (UNIT.test(t) || CHIP.test(t) || /^\d+in\d+$/.test(t) || /^\d+(st|nd|rd|th)$/.test(t) || /^gen\d+$/.test(t)) continue;
+    if (UNIT.test(t) || CHIP.test(t) || /^\d+(in|x)\d+(p|px|hz)?$/.test(t) || /^\d+(st|nd|rd|th)$/.test(t) || /^gen\d+$/.test(t)) continue;
     if (/^(core)?i[3579]/.test(t) && /\d{4}/.test(t)) continue;
     if (/^[a-z]+\d{1,2}$/.test(t) && !/[-/]/.test(raw)) continue; // "vivobook16", "watch9": a name, not a code
     out.add(t);
   }
   return [...out];
-}
+});
 
 export type Specs = { gb?: number[]; litres?: number; kg?: number; inch?: number; ton?: number; star?: number; mm?: number; jars?: number };
-export function specs(text: string): Specs {
+export const specs: (text: string) => Specs = once((text) => {
   const s = joinUnits(plain(text));
   const one = (re: RegExp) => { const m = re.exec(s); return m ? Number(m[1]) : undefined; };
   const gb = [...s.matchAll(/(\d+)(gb|tb)\b/g)].map((m) => Number(m[1]) * (m[2] === "tb" ? 1024 : 1)).sort((a, b) => a - b);
   const cm = one(/(\d+(?:\.\d+)?)cm\b/);
   const inch = one(/(\d+(?:\.\d+)?)inch\b/) ?? (cm && cm > 60 && /\btv\b|television|bravia|qled|oled/.test(s) ? Math.round(cm / 2.54) : undefined);
   return { gb: gb.length ? [...new Set(gb)] : undefined, litres: one(/(\d+(?:\.\d+)?)(?:l|ltr|litres?)\b(?!\/)/), kg: one(/(\d+(?:\.\d+)?)kg\b/), inch, ton: one(/(\d+(?:\.\d+)?)ton\b/), star: one(/\b([1-5])star\b/), jars: one(/\b(\d)\s?jars?\b/), mm: one(/\b(3[6-9]|4\d|5[0-2])\s?mm\b/) };
-}
+});
 
 /** Only the sizes that were found, so a title's sizes can override the address's. */
 const stated = (s: Specs): Specs => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined));
@@ -80,27 +89,28 @@ export function specConflict(a: Specs, b: Specs): string | null {
 }
 
 /** The part of our name that says what the thing is: the first piece, or more when the pieces are short ("LG | 12 kg | Front Load ..."). */
-export function headline(name: string): string {
+export const headline: (name: string) => string = once((name) => {
   const out: string[] = [];
   for (const piece of name.split("|").map((s) => s.trim()).filter(Boolean)) {
     out.push(piece);
     if (words(out.join(" ")).filter((w) => !UNIT.test(w)).length >= 4) break;
   }
   return out.join(" ");
-}
+});
 /** The model codes in our name; when the name has none, the ones in our page address. */
 export const ownCodes = (own: Pick<Own, "name" | "url" | "size">): string[] => { const c = modelCodes(own.name); return c.length ? c : modelCodes(fullText(own)); };
 /** Single words plus neighbours joined, so "Bar 1000 MK2" also holds "1000mk2" but "N6x" never holds "N6". */
-const wordSet = (ws: string[]) => new Set([...ws, ...ws.slice(1).map((w, i) => ws[i] + w)]);
+const sets = new WeakMap<string[], Set<string>>();
+const wordSet = (ws: string[]): Set<string> => { let v = sets.get(ws); if (!v) { v = new Set([...ws, ...ws.slice(1).map((w, i) => ws[i] + w)]); sets.set(ws, v); } return v; };
 
 const variants = (ws: string[]) => new Set(ws.filter((w) => VARIANT.has(w)));
 /** Numbers that count something ("4 Brass Burner", "2000 Series", "12 Place") do not name a product. */
 const COUNTED = /\b\d+(\.\d+)?[\s-]*(?=(brass|burners?|cook|preset|jars?|place|stage|slices?|speed|doors?|modes?|channel|layer|programs?|pieces?|pcs|blades?|nozzles?|star)\b)|\b\d000(?=[\s-]*series\b)|\b\d+[\s-]*in[\s-]*\d+\b|\b\d+\.\d+\b/gi;
 /** Short name parts with a digit: L50, T50s, X11, 17, HD08. Every one must be on the other listing. */
-export function nameParts(name: string): string[] {
+export const nameParts: (name: string) => string[] = once((name) => {
   const first = headline(name).replace(COUNTED, " ");
   return [...new Set(words(first).filter((w) => /\d/.test(w) && !UNIT.test(w) && !CHIP.test(w) && w !== "5g" && w !== "4g" && w !== "4k" && !/^i[3579]$/.test(w) && !/^\d+in\d+$/.test(w)))];
-}
+});
 
 export function brandAgrees(brand: string, title: string): boolean {
   const key = plain(brand).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -109,16 +119,26 @@ export function brandAgrees(brand: string, title: string): boolean {
 }
 
 /** The words in a listing's address: often the full title when the page shows it cut short. */
-export function addressWords(url: string): string {
+export const addressWords: (url: string) => string = once((url) => {
   const path = url.split("?")[0];
   const part = /\/([^/]+)\/p\/itm/.exec(path)?.[1] ?? path.split("/").filter(Boolean).pop() ?? "";
   try { return unslug(decodeURIComponent(part)); } catch { return unslug(part); }
-}
+});
 
+/** "i5-1334U" against "i3 13th Gen 1305U". */
+function chipsDiffer(a: string, b: string): boolean {
+  const core = (s: string) => /\bi([3579])\b/.exec(plain(s))?.[1], chip = (s: string) => /\b(?:i[3579][- ])?(\d{4,5}(?:hx|hs|h|u|p))\b/.exec(plain(s))?.[1];
+  const ca = core(a), cb = core(b), ha = chip(a), hb = chip(b);
+  return !!((ca && cb && ca !== cb) || (ha && hb && ha !== hb));
+}
 /** The code is there, but as part of a longer one, or next to another version name. */
 function codeDiffers(own: Own, code: string, theirs: string, flat: string): boolean {
+  if (chipsDiffer(own.name, theirs)) return true;
+  // "A324-53" is one laptop body sold with several processors.
+  const chip = /\b(?:i[3579][- ])?(\d{3,5}(?:hx|hs|h|u|v|p))\b/.exec(plain(own.name))?.[1];
+  if (/laptop|notebook/i.test(own.name) && code.length < 10 && !(chip && flat.includes(chip))) return true;
   if (STRICT_CODE.test(own.brand)) {
-    const ends = [...flat.matchAll(new RegExp(`${code}(ai|s|ws|in)`, "g"))].length;
+    const ends = [...flat.matchAll(new RegExp(`${code}(ai|s|ws|in|p|x|g|q)`, "g"))].length;
     if (ends) return true;
   }
   const qled = (t: string) => /\b(qled|oled|qned)\b/i.test(t);
@@ -136,7 +156,7 @@ export function judge(own: Own, item: Listing): Match | null {
     const level = own.unsure ? "check" : sure;
     const r = item.price / own.price;
     // Without the maker's code a big gap is more likely another model, or a reseller's price.
-    if (level === "likely" ? r >= 0.65 && r <= 1.45 : r >= 0.5 && r <= 2) return { ...item, level, why: own.unsure && sure !== "check" ? "Name agrees, but our own colours or styles have different prices" : why };
+    if (level === "likely" ? r >= 0.75 && r <= 1.35 : r >= 0.5 && r <= 2) return { ...item, level, why: own.unsure && sure !== "check" ? "Name agrees, but our own colours or styles have different prices" : why };
     return level === "check" ? null : { ...item, level: "check", why: `${why}, but the price is far off` };
   };
   const text = fullText(own);
@@ -169,7 +189,8 @@ export function judge(own: Own, item: Listing): Match | null {
   // We name a model code and they don't show it: could be a sibling model, so a person decides.
   if (codes.length) return hit >= 0.6 ? done("check", "Same description, their model number isn't shown") : null;
   // Our page doesn't say which size it is, theirs comes in several.
-  if ((/\b\d{2}mm\b|\blte\b|cellular/.test(plain(theirs)) && !/\b\d{2}mm\b|\blte\b|cellular/.test(plain(text))) || (specs(theirs).gb && !specs(text).gb)) return hit >= 0.5 ? done("check", "Our page doesn't say which size this is") : null;
+  const sized = (s: string) => /\b\d{2}\s?mm\b|\blte\b|cellular/.test(plain(s));
+  if ((sized(theirs) && !sized(text)) || (specs(theirs).gb && !specs(text).gb)) return hit >= 0.5 ? done("check", "Our page doesn't say which size this is") : null;
   // Without the maker's code, two laptops of one series can differ in processor, screen or Office.
   if (/laptop|notebook|macbook/i.test(own.name)) return hit >= 0.5 ? done("check", "Same series, compare the processor") : null;
   // A brand that sells a 4G and a 5G phone under one name writes 5G on the 5G one.
@@ -187,6 +208,8 @@ export function judge(own: Own, item: Listing): Match | null {
     const extra = title.filter((w) => !known.has(w) && !FILLER.has(w) && !UNIT.test(w) && !["5g", "4g", "tab", "tablet", "galaxy", "wifi", "plus"].includes(w));
     if (extra.length || key.some((w) => !set.has(w))) return hit >= 0.5 ? done("check", extra.length ? `Their name also says "${extra.join(" ")}"` : "Part of our name isn't there") : null;
   }
+  // "PRO E12" is a whole family; their title names the exact model.
+  if (key.length <= 2 && modelCodes(item.title).length) return done("check", "Our name is short, theirs has a full model number");
   if (parts.length) {
     // Everything up to the number is the range name ("Nord Buds 3"): "Buds Pro 3" is another product.
     const range = key.slice(0, key.indexOf(parts[parts.length - 1]) + 1);

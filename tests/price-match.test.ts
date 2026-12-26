@@ -12,7 +12,7 @@ const level = (o: Own, l: Listing) => judge(o, l)?.level ?? null;
 test("model codes are found; sizes, chips and names are not codes", () => {
   assert.deepEqual(modelCodes("LG | 12 kg | Front Load Washing Machine | FHP1412Z5O"), ["fhp1412z5o"]);
   assert.deepEqual(modelCodes("Philips Trimmer | MG7707/15"), ["mg770715"]);
-  assert.deepEqual(modelCodes("ASUS Vivobook 15 | Intel Core i3-1315U | 512GB SSD | 1700W | 150AW | 12-in-1 | Galaxy Watch9"), []);
+  assert.deepEqual(modelCodes("ASUS Vivobook 15 | Intel Core i3-1315U | 512GB SSD | 1700W | 150AW | 12-in-1 | FHD 1920x1080 | Galaxy Watch9"), []);
 });
 
 test("the maker's code makes it exact, also inside a longer code", () => {
@@ -23,6 +23,10 @@ test("the maker's code makes it exact, also inside a longer code", () => {
   const tuf = own("ASUS TUF Gaming A15 Gaming Laptop | FA506NCG-HN443W", "ASUS", 118990);
   assert.equal(level(tuf, at("Asus TUF A15 Gaming Laptop FA506NCG-HN443WS", 97290)), "check", "one more letter is another laptop");
   assert.equal(level(own("Haier 32 inch HD Ready LED Google TV | 32A9G", "Haier", 32390), at("Haier 80 cm (32 inch) HD Ready Smart QLED Google TV (32A9G/Q)", 16990)), "check", "another panel");
+  assert.equal(level(own("MSI PRO MP273U | 27 inch Monitor", "MSI", 16500), at("MSI 27 inch 4K Monitor (PRO MP273UP E6)", 20034)), "check");
+  assert.notEqual(level(own("MSI PRO E12", "MSI", 22250), at("MSI 34 inch Curved Monitor (PRO MP341CQW E12)", 27999)), "likely");
+  assert.equal(level(own("Acer Aspire 3 A325-53 Laptop | Intel Core i5-1334U", "Acer", 62990), at("Acer Aspire Intel Core i3 13th Gen 1305U A325-53 Laptop", 48748)), "check", "another processor");
+  assert.notEqual(level(own("Garmin Fenix 8 AMOLED Sapphire Unisex Smartwatch", "Garmin", 135990), at("GARMIN Fenix 8 amoled sapphire (43 mm)", 121990)), "likely", "we don't say the size");
   assert.equal(level(own("Kaff CTQ773B 3 Burner Gas Cooktop", "Kaff", 9790), at("Kaff CTQ 77 3B AI Glass Cooktop", 8389)), "check");
   assert.equal(level(own("A O Smith Under Counter | U2Pro+", "A O Smith", 16660), at("AO Smith U2 Pro Water Purifier", 13990)), "check");
 });
@@ -61,6 +65,7 @@ test("accessories, used items and other brands are left out; a wild price is not
   assert.equal(level(vac, at("Dreame L50 Ultra Robot Vacuum Cleaner (Refurbished)", 50000)), null);
   assert.equal(level(vac, at("Ecovacs L50 Ultra Robot Vacuum Cleaner", 69999)), null);
   assert.equal(level(vac, at("Dreame L50 Ultra Robot Vacuum Cleaner", 9999)), "check");
+  assert.equal(level(own("Apple AirPods 4 Wireless Earbuds", "Apple", 17900), at("Apple AirPods 4 Wireless Earbuds", 12800)), "check", "a big gap without a model number");
   assert.equal(level({ ...vac, unsure: true }, at("Dreame L50 Ultra Robot Vacuum Cleaner", 69999)), "check");
 });
 
