@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { branch, readLiveCalls, sameNames } from "../src/features/call-rate/live";
+import { callsCsv, callsWorkbook } from "../src/features/call-rate/export";
 import test from "node:test";
 import { hasNumber, phoneOf, ADVICE, bookingRows, byDay, callBacks, cell, count, experts, findings, groups, parts, peak, reasons, teamPhones, toRebook, toRequests, type Booking, type Call } from "../src/features/call-rate/domain";
 
@@ -87,4 +88,15 @@ test("live calls from PostHog read like Cockpit calls", () => {
   assert.equal(branch("The Curioso", "the-curioso"), "The Curioso");
   assert.equal(sameNames([call("1", 0, "Missed", { seller: "Channel 9", store: "Channel 9" })], [call("2", 0, "Missed", { seller: "Channel 9", store: "Channell Nine" })])[0].store, "Channell Nine");
   assert.deepEqual(readLiveCalls(null, T), []);
+});
+
+test("the export holds every call, in IST, and its summary matches the page", async () => {
+  const calls = [call("+919876543210", 0, "Missed"), call("+919876543210", 5, "Answered", { product: "=1+1" }), call("+919999999999", 0, "Answered")];
+  const data = { readAt: new Date(T).toISOString(), liveAt: null, bookings: [], calls: [...calls, call("+919876543211", 9, "Answered", { id: "ph:1" })] };
+  const lines = callsCsv(data).split("\r\n");
+  assert.equal(lines.length, 5); assert.match(lines[1], /^"2026-12-23 10:09:00","98765 43211".*"PostHog"$/); assert.ok(lines[2].includes(`"'=1+1"`));
+  const book = callsWorkbook(data), value = (at: string) => (book.getWorksheet("Summary")!.getCell(at).value as { result: number }).result;
+  assert.equal(book.getWorksheet("All calls")!.rowCount, 5);
+  assert.deepEqual([value("B2"), value("B3")], [3, 2], "the repeated-digit number is left out");
+  assert.ok((await book.xlsx.writeBuffer()).byteLength > 1000);
 });

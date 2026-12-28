@@ -2,7 +2,10 @@ import "server-only";
 
 import { cookies } from "next/headers";
 import { cache } from "react";
+import { accessCookieName, cookieMatchesCode } from "@/lib/access";
+import { readSetting } from "@/lib/app-setting";
 import { readEnv } from "@/lib/env";
+import { GUEST_COOKIE, GUEST_PAGES, GUEST_SETTING, guestFromCookie, type GuestSetting } from "@/lib/guest";
 import { getOpsStore } from "@/lib/ops";
 import type { Actor } from "@/lib/ops/service";
 import type { Person } from "@/lib/ops/types";
@@ -24,8 +27,23 @@ export type Session =
   | { kind: "admin"; person: null; name: string; spaces: SpaceId[]; role: AppRole }
   /** Signed in with a personal code: their name, their role (fixed), their buttons. */
   | { kind: "person"; person: Person; name: string; spaces: SpaceId[]; role: AppRole }
-  /** A personal sign-in for someone no longer on the Team roles list. */
+  /** Signed in with the guest code: the home and GUEST_PAGES, no buttons. */
+  | { kind: "guest"; person: null; name: string; spaces: SpaceId[]; role: AppRole }
+  /** Not signed in, a guest code that was replaced, or a personal sign-in for someone no longer on the Team roles list. */
   | { kind: "removed"; person: null; name: string; spaces: SpaceId[]; role: AppRole };
+
+const REMOVED: Session = { kind: "removed", person: null, name: "Signed out", spaces: [], role: "sales" };
+
+/** On the live site the main code's own cookie is what makes someone admin, never the lack of another sign-in. */
+function hasMainCode(cookie: string | undefined): boolean {
+  const env = readEnv();
+  return (env.mode.ok && env.mode.mode === "demo") || cookieMatchesCode(cookie, env.dashboardAccessCode ?? "");
+}
+
+async function guestSession(version: string): Promise<Session> {
+  const setting = await readSetting<GuestSetting>(GUEST_SETTING).catch(() => null);
+  return setting?.version === version ? { kind: "guest", person: null, name: DEFAULT_ACTOR, spaces: [], role: "sales" } : REMOVED;
+}
 
 const ALL: SpaceId[] = ["command", "sales", "payments", "inventory", "delivery"];
 
@@ -36,10 +54,14 @@ export const currentSession = cache(async (): Promise<Session> => {
   const name = cleanActorName(label ? decodeURIComponent(label) : "") || DEFAULT_ACTOR;
   const secret = roleSecret();
   const id = personFromCookie(readEnv().dashboardAccessCode ?? undefined, jar.get(PERSON_COOKIE)?.value);
+  if (!id && !hasMainCode(jar.get(accessCookieName())?.value)) {
+    const guest = guestFromCookie(readEnv().dashboardAccessCode ?? undefined, jar.get(GUEST_COOKIE)?.value);
+    return guest ? guestSession(guest) : REMOVED;
+  }
   if (!id) return { kind: "admin", person: null, name, spaces: ALL, role: roleFromCookie(secret, jar.get(ROLE_COOKIE)?.value) ?? "admin" };
   const store = await getOpsStore();
   const person = store ? (await store.people().catch(() => [])).find((p) => p.slackUserId === id) ?? null : null;
-  if (!person || !person.roles.length) return { kind: "removed", person: null, name: "Signed out", spaces: [], role: "sales" };
+  if (!person || !person.roles.length) return REMOVED;
   return { kind: "person", person, name: person.name, spaces: spacesFor(person.roles), role: appRoleForPerson(person.roles) };
 });
 
@@ -59,6 +81,7 @@ export async function actorName(): Promise<string> {
 export async function currentActor(): Promise<Actor> {
   const session = await currentSession();
   if (session.kind === "person") return { name: session.person.name, slackUserId: session.person.slackUserId };
+  if (session.kind === "guest") return { name: "Guest", slackUserId: "GUEST", roles: [] };
   if (session.kind === "removed") return { name: "Removed user", slackUserId: "REMOVED", roles: [] };
   return { name: session.name, slackUserId: null, roles: serviceRolesFor(session.role) };
 }
@@ -70,6 +93,11 @@ export async function currentActor(): Promise<Actor> {
 export async function canOpenFounderPages(): Promise<boolean> {
   const session = await currentSession();
   return session.kind === "admin" || (session.kind === "person" && session.role === "admin");
+}
+
+/** Founder pages a guest code also opens. */
+export async function canOpenGuestPage(path: string): Promise<boolean> {
+  return (GUEST_PAGES.includes(path) && (await currentSession()).kind === "guest") || canOpenFounderPages();
 }
 
 /** Admin pages (Settings): the main code, or a person with the Admin role. */

@@ -3,7 +3,7 @@ import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { loadIsm } from "@/features/ism/storage";
 import { IsmApp } from "@/features/ism/ui/app";
 import { FoundersOnly } from "@/components/founders-only";
-import { canOpenFounderPages } from "@/lib/ops-ui/actor";
+import { canOpenGuestPage } from "@/lib/ops-ui/actor";
 import "@/features/ism/ism.css";
 
 const sans = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -13,9 +13,9 @@ const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["nor
 export const metadata: Metadata = { title: "Intelligent Sales Monitoring · EPIK" };
 export const dynamic = "force-dynamic";
 
-// Intelligent Sales Monitoring: November 2026 for founders and investors. Admins only: it holds margins, costs and EBITDA.
+// Intelligent Sales Monitoring: November 2026 for founders and investors. Admins and the guest code: it holds margins, costs and EBITDA.
 export default async function MonitorPage() {
-  if (!(await canOpenFounderPages())) return <FoundersOnly title="Intelligent Sales Monitoring" />;
+  if (!(await canOpenGuestPage("/monitor"))) return <FoundersOnly title="Intelligent Sales Monitoring" />;
   const { snap, problem } = await loadIsm();
   return (
     <div className={`${sans.variable} ${mono.variable} ${serif.variable}`}>

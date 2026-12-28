@@ -153,6 +153,12 @@ body:has(.hm) { background: #faf8f3; }
   .hm-card:hover .hm-brief li:nth-child(2), .hm-card:focus-visible .hm-brief li:nth-child(2) { transition-delay: 150ms; }
   .hm-card:hover .hm-brief li:nth-child(3), .hm-card:focus-visible .hm-brief li:nth-child(3) { transition-delay: 210ms; }
 }
+.hm-card.is-locked:hover .hm-go, .hm-card.is-locked:focus-visible .hm-go { transform: none; }
+.hm-ask { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+.hm-ask-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; color: #00239b; background: #fff; border: 1px solid var(--line); }
+.hm-ask h1 { margin: 6px 0 0; font-size: 28px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.hm-ask p { margin: 0; font-size: 15px; line-height: 1.5; color: #5c6170; }
+.hm-ask a { margin-top: 10px; font-size: 14px; font-weight: 500; color: #00239b; }
 .hm-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* Room to grow: a quiet card for what comes next. */

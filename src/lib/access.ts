@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { guestFromCookie, guestMayOpen } from "@/lib/guest";
 import { personFromCookie } from "@/lib/team-login";
 
 const COOKIE = "epik_access";
@@ -32,7 +33,8 @@ export function safeNextPath(value: string | null): string {
   return value;
 }
 
-export type AccessGate = "allow" | "challenge" | "refuse";
+/** "ask": a guest asked for a page their code doesn't open. */
+export type AccessGate = "allow" | "challenge" | "refuse" | "ask";
 
 /**
  * Live mode without a usable access code is refused.
@@ -46,6 +48,9 @@ export function accessGate(input: {
   cookie: string | undefined;
   /** A personal sign-in (Settings → Team roles code), signed with the access code. */
   personCookie?: string | undefined;
+  /** A guest sign-in (Settings → Guest code): the home and two pages, read only. */
+  guestCookie?: string | undefined;
+  method?: string;
 }): AccessGate {
   const mode = input.mode?.trim() || "demo";
   if (mode !== "live") return "allow";
@@ -56,14 +61,17 @@ export function accessGate(input: {
   if (input.pathname === "/api/cron/shopify" || input.pathname === "/api/cron/backup") return "allow";
   // The live stock feed for the team sheet's IMPORTDATA formula checks its own key (see sheet-sync.ts feedKey).
   if (input.pathname === "/api/sheet/live-stock") return "allow";
+  // The pages below need no sign-in, to look at only: a button press (POST) without a sign-in is refused.
+  const looking = !input.method || input.method === "GET" || input.method === "HEAD";
   // The salespeople's order status page: no login, the long random link is the key (the page checks it).
-  if (/^\/status\/[\w-]{8,80}$/.test(input.pathname)) return "allow";
+  if (looking && /^\/status\/[\w-]{8,80}$/.test(input.pathname)) return "allow";
   // The CD tracking page (reads the Sales Masterbase): same rule, the link is the key.
-  if (/^\/track\/[\w-]{8,80}$/.test(input.pathname)) return "allow";
+  if (looking && /^\/track\/[\w-]{8,80}$/.test(input.pathname)) return "allow";
   const code = input.accessCode?.trim() ?? "";
   if (code.length < 8) return "refuse";
-  if (input.pathname === "/access" || input.pathname === "/api/access") return "allow";
+  if ((looking && input.pathname === "/access") || input.pathname === "/api/access") return "allow";
   if (cookieMatchesCode(input.cookie, code)) return "allow";
   if (personFromCookie(code, input.personCookie)) return "allow";
+  if (guestFromCookie(code, input.guestCookie)) return guestMayOpen(input.method ?? "GET", input.pathname) ? "allow" : "ask";
   return "challenge";
 }

@@ -1,9 +1,10 @@
 import { Suspense, type CSSProperties } from "react";
 import { Inter, Instrument_Serif } from "next/font/google";
-import { ArrowUpRight, Boxes, Gauge, ChartNoAxesCombined, ChartPie, Filter, Headset, KanbanSquare, MapPinned, PackageCheck, Plus, ScanSearch, Telescope, ShieldCheck, Sparkles, type LucideIcon, PhoneMissed, Scale } from "lucide-react";
+import { ArrowUpRight, Boxes, Gauge, ChartNoAxesCombined, ChartPie, Filter, Headset, KanbanSquare, LockKeyhole, MapPinned, PackageCheck, Plus, ScanSearch, Telescope, ShieldCheck, Sparkles, type LucideIcon, PhoneMissed, Scale } from "lucide-react";
 import { EpikLogo } from "@/features/brand/epik-logo";
 import { metricsFor } from "@/lib/ops-ui/cached";
 import { loadOps } from "@/lib/ops-ui/load";
+import { GUEST_PAGES } from "@/lib/guest";
 import { CardGrid } from "./card-grid";
 import { quoteOfTheDay } from "./quotes";
 import { COMING_SOON, WORKSPACES, type Workspace } from "./workspaces";
@@ -22,7 +23,7 @@ function greeting(now: Date): string {
 }
 
 /** The EPIK home: a quote for the day and a card per workspace. Hover a card for a short brief. */
-export async function HomePage({ name }: { name: string; mode: "demo" | "live" | "blocked" }) {
+export async function HomePage({ name, guest = false }: { name: string; /** Signed in with the guest code: cards they can't open show a lock. */ guest?: boolean; mode: "demo" | "live" | "blocked" }) {
   const now = new Date();
   const first = name === "Dashboard" ? null : name.split(" ")[0];
   const quote = quoteOfTheDay(now);
@@ -40,13 +41,13 @@ export async function HomePage({ name }: { name: string; mode: "demo" | "live" |
 
         <CardGrid>
           {WORKSPACES.map((w, i) => {
-            const Icon = ICON[w.id];
+            const Icon = ICON[w.id], locked = guest && !GUEST_PAGES.includes(w.href);
             const stat = w.id === "ops" ? <Suspense fallback={null}><OpsStat /></Suspense> : w.id === "tracker" ? <TrackerStat /> : null;
             return (
-              <a key={w.id} href={w.href} className="hm-card" style={{ "--accent": w.accent, "--i": i } as CSSProperties}>
+              <a key={w.id} href={w.href} className={`hm-card${locked ? " is-locked" : ""}`} title={locked ? "Ask BG" : undefined} style={{ "--accent": w.accent, "--i": i } as CSSProperties}>
                 <span className="hm-card-top">
                   <span className="hm-icon"><Icon size={20} strokeWidth={1.8} /></span>
-                  <span className="hm-go" aria-hidden="true"><ArrowUpRight size={16} strokeWidth={2} /></span>
+                  <span className="hm-go" aria-hidden="true">{locked ? <LockKeyhole size={14} strokeWidth={2} /> : <ArrowUpRight size={16} strokeWidth={2} />}</span>
                 </span>
                 <span className="hm-card-body">
                   <b className="hm-card-title">{w.title}</b>

@@ -17,7 +17,7 @@ export default async function AccessPage({ searchParams }: { searchParams: Promi
           <input className={`mt-1 ${fieldClassName()}`} type="password" name="code" autoComplete="current-password" required />
         </label>
         {failed ? <p className="text-[13px] text-bad">That code was not accepted.</p> : null}
-        {removed ? <p className="text-[13px] text-warn">You are no longer on the team list. Ask your admin for a new code.</p> : null}
+        {removed ? <p className="text-[13px] text-warn">Your code no longer works. Ask your admin for a new one.</p> : null}
         <div><TextButton>Continue</TextButton></div>
       </form>
     </section>

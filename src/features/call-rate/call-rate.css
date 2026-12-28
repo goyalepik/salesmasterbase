@@ -27,6 +27,7 @@
 .cr .pd-list .cr-line { grid-template-columns: minmax(0, 1fr) auto; }
 .cr-line b { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .cr .cr-save { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line-2); border-radius: 9px; font-size: 12.5px; font-weight: 500; color: var(--ink); white-space: nowrap; background: var(--card); }
+.cr-export { display: inline-flex; gap: 6px; }
 .cr .cr-save:hover { background: var(--soft); }
 .cr-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .cr .mi-table-card .mi-card-head { align-items: center; }

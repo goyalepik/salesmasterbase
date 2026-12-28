@@ -10,6 +10,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readEnv } from "@/lib/env";
 import { log } from "@/lib/log";
 import { askPostHog } from "@/features/posthog/load";
+import type { ExportData } from "./export";
 import { liveCallsSql, readLiveCalls, sameNames } from "./live";
 import { isAnswered, teamPhones, toRequests, type Booking, type Call, type Request, type Snapshot } from "./domain";
 
@@ -37,28 +38,35 @@ async function since(readAt: string): Promise<{ at: number; calls: Call[] } | nu
     return kept?.from === readAt ? kept : null;
   }
 }
-async function shape(old: Snapshot): Promise<CallRateData> {
-  const now = await since(old.readAt), s = now ? { ...old, calls: [...old.calls, ...sameNames(now.calls, old.calls)] } : old;
-  return { readAt: now ? new Date(now.at).toISOString() : old.readAt, cockpitAt: old.readAt, live: Boolean(now), requests: toRequests(s.calls), answered: s.calls.filter(isAnswered), bookings: s.bookings, team: teamPhones(s.calls) };
+async function fresh(old: Snapshot): Promise<ExportData> {
+  const now = await since(old.readAt);
+  return { ...old, calls: now ? [...old.calls, ...sameNames(now.calls, old.calls)] : old.calls, liveAt: now ? new Date(now.at).toISOString() : null };
 }
 
-export type LoadedCallRate = { snapshot: CallRateData | null; problem: string | null };
-
-export const loadCallRate = cache(async (): Promise<LoadedCallRate> => {
+/** Every single call and booking, up to now. */
+export const loadAllCalls = cache(async (): Promise<{ data: ExportData | null; problem: string | null }> => {
   try {
-    return { snapshot: await shape(JSON.parse(await readFile(join(process.cwd(), "data", CALL_RATE_LOCAL_FILE), "utf8")) as Snapshot), problem: null };
+    return { data: await fresh(JSON.parse(await readFile(join(process.cwd(), "data", CALL_RATE_LOCAL_FILE), "utf8")) as Snapshot), problem: null };
   } catch {
     // Not on this computer: read the stored copy.
   }
   const env = readEnv();
-  if (!env.supabaseUrl || !env.serviceRoleKey) return { snapshot: null, problem: "The call list is not on this computer." };
+  if (!env.supabaseUrl || !env.serviceRoleKey) return { data: null, problem: "The call list is not on this computer." };
   try {
     const db = createClient(env.supabaseUrl, env.serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await db.storage.from(BUCKET).download(FILE);
-    if (error || !data) return { snapshot: null, problem: "The call list has not been uploaded yet." };
-    return { snapshot: await shape(JSON.parse(await data.text()) as Snapshot), problem: null };
+    if (error || !data) return { data: null, problem: "The call list has not been uploaded yet." };
+    return { data: await fresh(JSON.parse(await data.text()) as Snapshot), problem: null };
   } catch (error) {
     log("error", "call_rate_load_failed", { error: error instanceof Error ? error.message : "unknown" });
-    return { snapshot: null, problem: "Could not read the call list from Supabase." };
+    return { data: null, problem: "Could not read the call list from Supabase." };
   }
 });
+
+export type LoadedCallRate = { snapshot: CallRateData | null; problem: string | null };
+
+export async function loadCallRate(): Promise<LoadedCallRate> {
+  const { data: s, problem } = await loadAllCalls();
+  if (!s) return { snapshot: null, problem };
+  return { snapshot: { readAt: s.liveAt ?? s.readAt, cockpitAt: s.readAt, live: Boolean(s.liveAt), requests: toRequests(s.calls), answered: s.calls.filter(isAnswered), bookings: s.bookings, team: teamPhones(s.calls) }, problem: null };
+}

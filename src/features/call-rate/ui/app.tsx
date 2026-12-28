@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Download, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { EpikLogo } from "@/features/brand/epik-logo";
@@ -74,6 +74,7 @@ export function CallRateApp({ data: whole }: { data: Data }) {
           <header className="mi-head">
             <div className="mi-head-text"><h1>Open call rate for KAUSTABH</h1><p>Repeat taps within 30 minutes count as one request.</p></div>
             <div className="mi-head-tools">
+              <span className="cr-export"><a className="cr-save" href="/api/call-rate/export" download><Download size={13} />Export all calls</a><a className="cr-save" href="/api/call-rate/export?type=csv" download aria-label="Export all calls as CSV">CSV</a></span>
               <button className="cr-save" aria-pressed={team} onClick={() => setTeam(!team)}>{team ? "Leave out" : "Include"} {whole.team.length} team numbers</button>
               <div className="mi-seg" role="radiogroup" aria-label="Period">{PERIODS.map(([d, label]) => <button key={d} role="radio" aria-checked={days === d} onClick={() => setDays(d)}>{label}</button>)}</div>
               {tab === "overview" || tab === "stores" ? null : <label className="mi-search"><Search size={14} /><input value={words} onChange={(e) => setWords(e.target.value)} placeholder="Product, store or number" aria-label="Search" /></label>}

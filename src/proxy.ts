@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { accessCookieName, accessGate } from "@/lib/access";
+import { ASK_PATH, ASKED_HEADER, GUEST_COOKIE } from "@/lib/guest";
 import { PERSON_COOKIE } from "@/lib/team-login";
 
 function forward(request: NextRequest) {
@@ -16,6 +17,8 @@ export function proxy(request: NextRequest) {
     accessCode: process.env.DASHBOARD_ACCESS_CODE,
     cookie: request.cookies.get(accessCookieName())?.value,
     personCookie: request.cookies.get(PERSON_COOKIE)?.value,
+    guestCookie: request.cookies.get(GUEST_COOKIE)?.value,
+    method: request.method,
   });
   if (decision === "allow") return forward(request);
   if (decision === "refuse") {
@@ -27,6 +30,14 @@ export function proxy(request: NextRequest) {
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
   }
+  if (decision === "ask") {
+    // Only a plain page visit gets the page: a button press must never reach the app.
+    if (path.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) return NextResponse.json({ error: "Ask BG for access." }, { status: 403 });
+    const headers = new Headers(request.headers);
+    headers.set("x-epik-path", ASK_PATH);
+    headers.set(ASKED_HEADER, path);
+    return NextResponse.rewrite(new URL(ASK_PATH, request.url), { request: { headers } });
+  }
   if (path.startsWith("/api/")) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   }
@@ -37,5 +48,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.svg).*)"],
+  matcher: ["/((?!_next/static/|_next/image$).*)"],
 };
