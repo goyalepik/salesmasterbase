@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { log } from "@/lib/log";
-import { runTool, serialiseResult, ToolError, TOOLS, type ToolContext } from "@/lib/ai/tools";
+import { runTool, serialiseResult, ToolError, TOOLS, type JsonSchema, type ToolContext } from "@/lib/ai/tools";
 
 /**
  * MCP server over Streamable HTTP, stateless, JSON responses only (no SSE, no sessions).
@@ -12,7 +12,15 @@ export const MCP_LATEST = MCP_PROTOCOL_VERSIONS[0];
 export const MCP_SERVER_INFO = { name: "epik-ops", version: "1.0.0" } as const;
 const MAX_BODY_BYTES = 1_000_000;
 
+/** A small server of its own, with its own tools, in place of the operations tools. */
+export type McpKit = {
+  info: { name: string; title?: string; version: string };
+  instructions: string;
+  tools: { name: string; title: string; description: string; inputSchema: JsonSchema; run(input: Record<string, unknown>): Promise<object> }[];
+};
+
 export type McpDeps = {
+  kit?: McpKit;
   /** MCP_TOKEN. Null means the server is not enabled. */
   token: string | null;
   /** Resolved only when a tool runs. Null when the operations store is not configured. */
@@ -57,11 +65,19 @@ export function mcpToolList() {
 async function callTool(params: Record<string, unknown>, deps: McpDeps, id: JsonRpcId): Promise<JsonRpcResponse> {
   const name = params.name;
   if (typeof name !== "string" || !name) return rpcError(id, -32602, "params.name is required.");
-  if (!TOOLS.some((tool) => tool.name === name)) return rpcError(id, -32602, `Unknown tool: ${name}`);
+  const own = deps.kit?.tools.find((tool) => tool.name === name);
+  if (deps.kit ? !own : !TOOLS.some((tool) => tool.name === name)) return rpcError(id, -32602, `Unknown tool: ${name}`);
   const args = params.arguments ?? {};
   if (typeof args !== "object" || Array.isArray(args) || args === null) return rpcError(id, -32602, "params.arguments must be an object.");
   const failure = (text: string): JsonRpcResponse => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
   let ctx: ToolContext | null;
+  try {
+    if (own) return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(await own.run(args as Record<string, unknown>)) }], isError: false } };
+  } catch (error) {
+    if (error instanceof ToolError) return failure(error.message);
+    log("error", "mcp_tool_failed", { tool: name, message: error instanceof Error ? error.message.slice(0, 200) : "unknown" });
+    return failure("The calls could not be read. Try again in a minute.");
+  }
   try {
     ctx = await deps.context();
   } catch {
@@ -100,12 +116,12 @@ async function handleMessage(message: unknown, deps: McpDeps): Promise<JsonRpcRe
     case "initialize": {
       const requested = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
       const protocolVersion = (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested) ? requested : MCP_LATEST;
-      return { jsonrpc: "2.0", id: rid, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: MCP_SERVER_INFO, instructions: INSTRUCTIONS } };
+      return { jsonrpc: "2.0", id: rid, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: deps.kit?.info ?? MCP_SERVER_INFO, instructions: deps.kit?.instructions ?? INSTRUCTIONS } };
     }
     case "ping":
       return { jsonrpc: "2.0", id: rid, result: {} };
     case "tools/list":
-      return { jsonrpc: "2.0", id: rid, result: { tools: mcpToolList() } };
+      return { jsonrpc: "2.0", id: rid, result: { tools: deps.kit ? deps.kit.tools.map(({ name, title, description, inputSchema }) => ({ name, title, description, inputSchema, annotations: { title, readOnlyHint: true, openWorldHint: false } })) : mcpToolList() } };
     case "tools/call":
       return callTool(params, deps, rid);
     default:

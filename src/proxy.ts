@@ -11,6 +11,8 @@ function forward(request: NextRequest) {
 
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // Claude looks here for a sign-in service when it adds a connector. There is none: say so, instead of sending it to our sign-in page.
+  if (path.startsWith("/.well-known/")) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const decision = accessGate({
     mode: process.env.APP_MODE,
     pathname: path,
