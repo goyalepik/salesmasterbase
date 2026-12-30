@@ -22,6 +22,10 @@ export type Request = {
   /** Why it was not answered. With several reasons, the one the team can fix comes first. */
   reason: string;
   expert: string; outcome: string; seconds: number;
+  /** When the tap that gave the reason was made. */
+  missedAt?: number;
+  /** The CDEs who were on duty for a missed call, from the roster (roster.ts). */
+  who?: string[];
 };
 
 export const isAnswered = (c: Call) => c.status === "Answered" || c.status === "Live now";
@@ -36,13 +40,13 @@ export function toRequests(calls: Call[]): Request[] {
   for (const c of [...calls].sort((a, b) => a.at - b.at)) {
     const key = `${c.phone}|${c.product || `store:${c.store}`}`, now = open.get(key), yes = isAnswered(c), reason = yes ? "" : why(c);
     if (!now || c.at - now.last > GAP) {
-      const r: Request = { id: c.id, phone: c.phone, product: c.product, store: c.store, first: c.at, last: c.at, taps: 1, answered: yes, reason, expert: c.expert, outcome: c.outcome, seconds: c.seconds };
+      const r: Request = { id: c.id, phone: c.phone, product: c.product, store: c.store, first: c.at, last: c.at, taps: 1, answered: yes, reason, expert: c.expert, outcome: c.outcome, seconds: c.seconds, missedAt: c.at };
       open.set(key, r); out.push(r);
       continue;
     }
     now.last = c.at; now.taps += 1; now.store = c.store; now.seconds += c.seconds;
     if (yes) { now.answered = true; now.expert = c.expert || now.expert; now.outcome = c.outcome || now.outcome; }
-    else if (!now.reason || rank(reason) < rank(now.reason)) now.reason = reason;
+    else if (!now.reason || rank(reason) < rank(now.reason)) { now.reason = reason; now.missedAt = c.at; }
   }
   for (const r of out) if (r.answered) r.reason = "";
   return out.sort((a, b) => b.last - a.last);

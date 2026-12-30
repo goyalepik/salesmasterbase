@@ -2,32 +2,23 @@
 
 import { ArrowRight, Download, Search } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { EpikLogo } from "@/features/brand/epik-logo";
 import { NO_EXPERT, NOT_ASSIGNED, TEAM_STORES, bookingRows, byDay, byHour, callBacks, callRows, count, dayOf, experts, groups, hasNumber, hourOf, int, lasted, percent, phoneOf, reasons, toRebook, when, type Booking, type Call, type Group, type Request } from "../domain";
+import type { Roster } from "../roster";
+import { Card, FIRST, Table } from "./bits";
+import { Hourly } from "./hourly";
 import { Bars, PersonPanel, Save, SlicePanel, Split, dayName, slotHour, type Kind, type View } from "./slice";
 
 // Same look as Market Intel (its market.css is loaded on this page too). Blue = answered, orange = missed.
 
-type Data = { readAt: string; cockpitAt: string; live: boolean; requests: Request[]; answered: Call[]; bookings: Booking[]; team: { phone: string; stores: number; taps: number }[] };
-type Tab = "overview" | "people" | "products" | "stores" | "bookings";
-const TABS: [Tab, string][] = [["overview", "Overview"], ["people", "Call back"], ["products", "Products"], ["stores", "Stores and experts"], ["bookings", "Booked calls"]];
+type Data = { readAt: string; cockpitAt: string; live: boolean; requests: Request[]; answered: Call[]; bookings: Booking[]; team: { phone: string; stores: number; taps: number }[]; roster: Roster | null };
+type Tab = "overview" | "hours" | "people" | "products" | "stores" | "bookings";
+const TABS: [Tab, string][] = [["overview", "Overview"], ["hours", "Hourly"], ["people", "Call back"], ["products", "Products"], ["stores", "Stores and experts"], ["bookings", "Booked calls"]];
 const PERIODS = [[0, "All"], [30, "30 days"], [7, "7 days"], [1, "24 hours"]] as const;
-const FIRST = 60, DAY = 86_400_000;
+const DAY = 86_400_000;
 
-const Card = ({ title, sub, end, className = "", children }: { title: string; sub?: string; end?: ReactNode; className?: string; children: ReactNode }) => (
-  <section className={`mi-card ${className}`}><div className="mi-card-head"><div><h2>{title}</h2>{sub ? <p>{sub}</p> : null}</div>{end}</div><div className="mi-card-body">{children}</div></section>
-);
 const ProductLine = ({ g, open }: { g: Group; open: (g: Group) => void }) => <li><button className="cr-line" onClick={() => open(g)}><span className="mi-prod"><span>{g.name}</span><small>{g.answered} of {g.requests} answered · {g.noExpert} with no expert online</small></span><b>{g.missed} missed</b></button></li>;
-
-function Table({ head, children, total, more, setMore }: { head: string[]; children: ReactNode; total: number; more: boolean; setMore: (v: boolean) => void }) {
-  return (
-    <>
-      <div className="mi-table-wrap"><table className="mi-table"><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>
-      {total > FIRST ? <button className="mi-link pd-more" onClick={() => setMore(!more)}>{more ? "Show fewer" : `Show all ${int(total)}`}</button> : null}
-    </>
-  );
-}
 
 export function CallRateApp({ data: whole }: { data: Data }) {
   const [team, setTeam] = useState(false);
@@ -72,12 +63,12 @@ export function CallRateApp({ data: whole }: { data: Data }) {
       <main className="mi-main">
         <div className="mi-page">
           <header className="mi-head">
-            <div className="mi-head-text"><h1>Open call rate for KAUSTABH</h1><p>Repeat taps within 30 minutes count as one request.</p></div>
+            <div className="mi-head-text"><h1>Open call rate</h1><p>Repeat taps within 30 minutes count as one request.</p></div>
             <div className="mi-head-tools">
               <span className="cr-export"><a className="cr-save" href="/api/call-rate/export" download><Download size={13} />Export all calls</a><a className="cr-save" href="/api/call-rate/export?type=csv" download aria-label="Export all calls as CSV">CSV</a></span>
               <button className="cr-save" aria-pressed={team} onClick={() => setTeam(!team)}>{team ? "Leave out" : "Include"} {whole.team.length} team numbers</button>
               <div className="mi-seg" role="radiogroup" aria-label="Period">{PERIODS.map(([d, label]) => <button key={d} role="radio" aria-checked={days === d} onClick={() => setDays(d)}>{label}</button>)}</div>
-              {tab === "overview" || tab === "stores" ? null : <label className="mi-search"><Search size={14} /><input value={words} onChange={(e) => setWords(e.target.value)} placeholder="Product, store or number" aria-label="Search" /></label>}
+              {tab === "overview" || tab === "hours" || tab === "stores" ? null : <label className="mi-search"><Search size={14} /><input value={words} onChange={(e) => setWords(e.target.value)} placeholder="Product, store or number" aria-label="Search" /></label>}
             </div>
           </header>
 
@@ -102,6 +93,8 @@ export function CallRateApp({ data: whole }: { data: Data }) {
               <Card title="Most missed products" end={<button className="mi-link" onClick={() => { setOnlyNobody(false); go("products"); }}>All</button>}><ul className="pd-list">{products.slice(0, 6).map((g) => <ProductLine key={g.name} g={g} open={openProduct} />)}</ul></Card>
             </div>
           ) : null}
+
+          {tab === "hours" ? <Hourly rows={rows} answered={whole.answered} roster={whole.roster} show={show} /> : null}
 
           {tab === "people" ? (
             <Card title={`${int(fPeople.length)} people to call back`} sub={`Their last request was missed and nobody has spoken to them since.${noNumber ? ` ${int(noNumber)} more have no phone number in PostHog.` : ""}`} className="mi-table-card" end={<div className="cr-tools"><div className="mi-seg" role="radiogroup" aria-label="Sort"><button role="radio" aria-checked={byTaps} onClick={() => setByTaps(true)}>Most taps</button><button role="radio" aria-checked={!byTaps} onClick={() => setByTaps(false)}>Newest</button></div><Save name="call-back-list" head={["Phone", "Name", "Products", "Stores", "Taps", "Missed requests", "Last tried", "Why missed", "Reached anyone before", "Booked for"]} rows={() => fPeople.map((p) => [phoneOf(p.phone), p.name, p.products.join("; "), p.stores.join("; "), p.taps, p.missed, when(p.last), p.reason, p.spokeBefore ? "Yes" : "No", p.booking ? when(p.booking.at) : ""])} /></div>}>

@@ -5,7 +5,11 @@ import { useMemo, useState } from "react";
 import { Block, Lines, Rank, SidePanel, type Bit } from "@/features/market/side-panel";
 import { ADVICE, byDay, byHour, count, csv, findings, hasNumber, hourName, hourOf, dayOf, int, lasted, parts, percent, phoneOf, when, type Booking, type Part, type Person, type Request, type Slot } from "../domain";
 
+import { CAUSES, CAUSE_INFO, type Cause } from "../roster";
+
 // What opens when any number on the call page is tapped: a group of requests broken down, or one person.
+
+const INFO = new Map((Object.keys(CAUSES) as Cause[]).map((k) => [CAUSES[k] as string, CAUSE_INFO[k]]));
 
 export type Kind = "requests" | "calls" | "bookings";
 export type View = { title: string; rows: Request[]; kind: Kind } | { phone: string };
@@ -41,7 +45,7 @@ type Shared = { people: Person[]; names: Map<string, string>; period: string; al
 
 export function SlicePanel({ view, people, names, period, all, open, close, back }: Shared & { view: Extract<View, { rows: Request[] }> }) {
   const { title, rows, kind } = view, w = WORDS[kind], c = count(rows), mixed = c.answered > 0 && c.missed > 0, [more, setMore] = useState(false);
-  const by = useMemo(() => ({ product: parts(rows, (r) => r.product), store: parts(rows, (r) => r.store), expert: parts(rows, (r) => r.expert), reason: parts(rows, (r) => r.reason) }), [rows]);
+  const by = useMemo(() => ({ product: parts(rows, (r) => r.product), store: parts(rows, (r) => r.store), expert: parts(rows, (r) => r.expert), reason: parts(rows, (r) => r.reason), who: parts(rows.flatMap((r) => (r.who ?? []).map((name) => ({ ...r, who: [name] }))), (r) => r.who?.[0] ?? "") }), [rows]);
   const waiting = useMemo(() => new Map(people.map((p) => [p.phone, p])), [people]);
   const who = useMemo(() => {
     const map = new Map<string, { phone: string; taps: number; last: Request }>();
@@ -52,7 +56,8 @@ export function SlicePanel({ view, people, names, period, all, open, close, back
   const wait = who.filter((p) => waiting.has(p.phone)).length, talk = rows.filter((r) => r.answered && r.seconds), days = byDay(rows);
   const narrow = (name: string, keep: (r: Request) => boolean) => open({ title: `${name} · ${title}`, rows: rows.filter(keep), kind });
   const bits = (list: Part[]): Bit[] => list.map((p) => ({ name: p.name, n: p.n, note: mixed ? `${p.answered} of ${p.n} ${w.yes}` : `${int(p.n)} · ${percent(p.n / rows.length)}`, split: [{ n: p.answered, tone: "var(--lower)" }, { n: p.missed, tone: "var(--higher)" }] }));
-  const advice = by.reason.length === 1 && !c.answered ? ADVICE[by.reason[0].name] : mixed && kind === "requests" && c.requests >= 3 && c.rate! < 0.4 ? "Fewer than 4 in 10 got through. Start with the biggest reason below." : !c.answered && kind === "requests" && by.product.length === 1 ? "Nobody answered any of these. Assign someone to this product." : undefined;
+  const ours = by.reason.length === 1 && !c.answered && rows[0].who ? INFO.get(by.reason[0].name) : undefined;
+  const advice = by.reason.length === 1 && !c.answered ? (ours?.todo ?? ADVICE[by.reason[0].name]) : mixed && kind === "requests" && c.requests >= 3 && c.rate! < 0.4 ? "Fewer than 4 in 10 got through. Start with the biggest reason below." : !c.answered && kind === "requests" && by.product.length === 1 ? "Nobody answered any of these. Assign someone to this product." : undefined;
   return (
     <SidePanel title={title} sub={period} close={close} back={back} id={title}>
       <div>
@@ -61,8 +66,10 @@ export function SlicePanel({ view, people, names, period, all, open, close, back
       </div>
       {mixed ? <Split g={c} /> : null}
       {advice ? <p className="sp-do"><b>What to do: </b>{advice}</p> : null}
+      {ours ? <p className="sp-say"><b>How we know: </b>{ours.how}</p> : null}
       <Lines lines={lines} />
       {by.reason.length > 1 ? <Block title="Why they were missed"><Rank bits={by.reason.map((p) => ({ name: p.name, n: p.n, note: `${int(p.n)} · ${percent(p.n / c.missed)}`, split: [{ n: 1, tone: "var(--higher)" }] }))} pick={(name) => narrow(name, (r) => r.reason === name)} /></Block> : null}
+      {by.who.length ? <Block title="CDEs on duty for the missed calls"><Rank bits={by.who.map((p) => ({ name: p.name, n: p.n, split: [{ n: 1, tone: "var(--higher)" }] }))} pick={(name) => narrow(name, (r) => Boolean(r.who?.includes(name)))} /></Block> : null}
       {by.product.length > 1 ? <Block title="Products"><Rank bits={bits(by.product)} pick={(name) => narrow(name, (r) => r.product === name)} /></Block> : null}
       {by.store.length > 1 ? <Block title="Stores"><Rank bits={bits(by.store)} pick={(name) => narrow(name, (r) => r.store === name)} /></Block> : null}
       {by.expert.length > 1 || (by.expert.length && mixed) ? <Block title={kind === "bookings" ? "Experts booked" : "Answered by"}><Rank bits={kind === "bookings" ? bits(by.expert) : by.expert.map((p) => ({ name: p.name, n: p.n, split: [{ n: 1, tone: "var(--lower)" }] }))} pick={(name) => narrow(name, (r) => r.expert === name)} /></Block> : null}

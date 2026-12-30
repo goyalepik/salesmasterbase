@@ -107,7 +107,7 @@ export const WORKSPACES: Workspace[] = [
   },
   {
     id: "calls",
-    title: "Open call rate for KAUSTABH",
+    title: "Open call rate",
     description: "How many call requests were answered, and who to call back.",
     brief: ["Requests, answered and missed", "People still waiting for a call", "Products with nobody to answer"],
     accent: "#2647d8",

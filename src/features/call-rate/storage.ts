@@ -12,6 +12,8 @@ import { log } from "@/lib/log";
 import { askPostHog } from "@/features/posthog/load";
 import type { ExportData } from "./export";
 import { liveCallsSql, readLiveCalls, sameNames } from "./live";
+import type { Roster } from "./roster";
+import { readSetting } from "@/lib/app-setting";
 import { isAnswered, teamPhones, toRequests, type Booking, type Call, type Request, type Snapshot } from "./domain";
 
 const BUCKET = "mis", FILE = "call-rate.json";
@@ -23,7 +25,7 @@ export async function uploadCallRate(db: SupabaseClient, json: string): Promise<
 }
 
 /** What the page needs: grouped requests, and single calls only where they were answered. */
-export type CallRateData = { /** The end of what is shown. */ readAt: string; /** When the Cockpit list was read. */ cockpitAt: string; /** False when PostHog did not answer, so nothing after cockpitAt is shown. */ live: boolean; requests: Request[]; answered: Call[]; bookings: Booking[]; team: ReturnType<typeof teamPhones> };
+export type CallRateData = { /** The end of what is shown. */ readAt: string; /** When the Cockpit list was read. */ cockpitAt: string; /** False when PostHog did not answer, so nothing after cockpitAt is shown. */ live: boolean; requests: Request[]; answered: Call[]; bookings: Booking[]; team: ReturnType<typeof teamPhones>; roster: Roster | null };
 const FRESH_MS = 15 * 60_000;
 let kept: { from: string; at: number; calls: Call[] } | null = null;
 /** Every call since the Cockpit list was read, asked again at most every 15 minutes. */
@@ -63,10 +65,22 @@ export const loadAllCalls = cache(async (): Promise<{ data: ExportData | null; p
   }
 });
 
+export const CALL_ROSTER_SETTING = "call_roster";
+/** The CDE roster: the last one uploaded on the page, or data/call-roster.local.json on localhost. It names staff, so it is never in git. */
+async function loadRoster(): Promise<Roster | null> {
+  try {
+    const saved = await readSetting<Roster>(CALL_ROSTER_SETTING);
+    if (saved) return saved;
+  } catch (error) {
+    log("error", "call_roster_load_failed", { error: error instanceof Error ? error.message : "unknown" });
+  }
+  try { return JSON.parse(await readFile(join(process.cwd(), "data", "call-roster.local.json"), "utf8")) as Roster; } catch { return null; }
+}
+
 export type LoadedCallRate = { snapshot: CallRateData | null; problem: string | null };
 
 export async function loadCallRate(): Promise<LoadedCallRate> {
-  const { data: s, problem } = await loadAllCalls();
+  const [{ data: s, problem }, roster] = await Promise.all([loadAllCalls(), loadRoster()]);
   if (!s) return { snapshot: null, problem };
-  return { snapshot: { readAt: s.liveAt ?? s.readAt, cockpitAt: s.readAt, live: Boolean(s.liveAt), requests: toRequests(s.calls), answered: s.calls.filter(isAnswered), bookings: s.bookings, team: teamPhones(s.calls) }, problem: null };
+  return { snapshot: { readAt: s.liveAt ?? s.readAt, cockpitAt: s.readAt, live: Boolean(s.liveAt), requests: toRequests(s.calls), answered: s.calls.filter(isAnswered), bookings: s.bookings, team: teamPhones(s.calls), roster }, problem: null };
 }
