@@ -57,3 +57,12 @@
 .cr-why em.is-likely { font-style: italic; }
 .cr .cr-acts button { grid-template-columns: 58px minmax(0, 1fr); }
 .cr-plan { color: var(--muted); }
+/* Hour by hour: a plain grid, like a sheet. Text wraps, so nothing is cut off. */
+.cr-grid .mi-table th, .cr-grid .mi-table td { height: auto; padding: 9px 10px; border: 1px solid var(--line-2); white-space: normal; line-height: 1.35; vertical-align: middle; }
+.cr-grid .mi-table tr > :first-child { border-left: 0; }
+.cr-grid .mi-table tr > :last-child { border-right: 0; }
+.cr-grid .mi-table th { font-weight: 600; color: var(--ink); background: var(--soft); }
+.cr-grid .mi-table :is(th, td):not(:first-child, :nth-child(7), :nth-child(9)) { text-align: right; }
+.cr-grid .mi-table .mi-td-name { white-space: nowrap; }
+.cr-grid .mi-table .is-total td, .cr-grid .mi-table .is-total button { font-weight: 600; color: var(--ink); background: var(--soft); }
+@media (max-width: 760px) { .cr-grid .mi-table { min-width: 760px; } }

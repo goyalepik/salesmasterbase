@@ -1,12 +1,12 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { saveRosterAction } from "@/app/actions/call-roster";
 import { byHour, count, dayOf, hourName, hourOf, int, percent, reasons, type Call, type Request } from "../domain";
 import { CAUSES, CAUSE_INFO, FIXABLE, actions, cdeRows, desks, explain, hourly, type Cause, type Roster } from "../roster";
 import { Card, Table } from "./bits";
-import { Bars, Save, Split, dayName, slotHour, type Kind } from "./slice";
+import { Bars, Save, dayName, slotHour, type Kind } from "./slice";
 
 const LABEL = Object.fromEntries(Object.entries(CAUSES).map(([k, v]) => [v, k])) as Record<string, Cause>;
 const none = () => undefined;
@@ -53,8 +53,13 @@ export function Hourly({ rows: period, answered, roster, show }: { rows: Request
 
       {todo.length ? <Card title="What to do" sub="Biggest first. Tap one to see the calls behind it." className="cr-gap"><ul className="cr-todo cr-acts">{todo.map((t) => <li key={t.cause}><button onClick={() => show(CAUSES[t.cause], missed.filter((r) => r.reason === CAUSES[t.cause]))}><b>{int(t.n)}</b><span>{t.todo}<small>{t.where}</small></span></button></li>)}</ul></Card> : null}
 
-      <Card title="Hour by hour" sub="Tap an hour for its calls." className="mi-table-card cr-gap" end={<Save name={`calls-by-hour${picked ? `-${picked}` : ""}`} head={["Hour", "Received", "Answered", "Missed", "Open call rate", "CDEs working (average)", ...Object.values(CAUSES)]} rows={() => hours.map((h) => [span(h.hour), h.received, h.answered, h.missed, percent(h.rate), h.onShift.toFixed(1), ...(Object.keys(CAUSES) as Cause[]).map((k) => h.causes[k] ?? 0)])} />}>
-        <Table head={["Hour", "Received", "Missed", "Open call rate", "CDEs working", "Main reason", "Second reason"]} total={0} more setMore={none}>{hours.map((h) => { const top = (Object.entries(h.causes) as [Cause, number][]).sort((a, b) => b[1] - a[1]); return <tr key={h.hour} onClick={() => show(span(h.hour), at(h.hour))}><td><button className="mi-td-name"><span>{span(h.hour)}</span></button></td><td><b>{h.received}</b></td><td>{h.missed}</td><td><span className="cr-rate"><Split g={h} />{percent(h.rate)}</span></td><td>{roster ? h.onShift.toFixed(days.length > 1 && h.onShift ? 1 : 0) : <span className="pd-none">–</span>}</td>{[0, 1].map((i) => <td key={i} className="cr-wide">{top[i] ? `${CAUSES[top[i][0]]} (${top[i][1]})` : <span className="pd-none">–</span>}</td>)}</tr>; })}</Table>
+      <Card title="Hour by hour" sub="Tap an hour for its calls. The Excel file has every reason in its own column." className="mi-table-card cr-gap cr-grid" end={<Save name={`calls-by-hour${picked ? `-${picked}` : ""}`} head={["Hour", "Received", "Answered", "Missed", "Open call rate", "CDEs working (average)", ...Object.values(CAUSES)]} rows={() => hours.map((h) => [span(h.hour), h.received, h.answered, h.missed, percent(h.rate), h.onShift.toFixed(1), ...(Object.keys(CAUSES) as Cause[]).map((k) => h.causes[k] ?? 0)])} />}>
+        <Table head={["Hour", "Received", "Answered", "Missed", "Open call rate", "CDEs working", "Main reason", "Calls", "Second reason", "Calls"]} total={0} more setMore={none}>
+          {hours.map((h) => { const top = (Object.entries(h.causes) as [Cause, number][]).sort((a, b) => b[1] - a[1]); return (
+            <tr key={h.hour} onClick={() => show(span(h.hour), at(h.hour))}><td><button className="mi-td-name">{span(h.hour)}</button></td><td>{int(h.received)}</td><td>{int(h.answered)}</td><td>{int(h.missed)}</td><td>{percent(h.rate)}</td><td>{roster ? h.onShift.toFixed(days.length > 1 && h.onShift ? 1 : 0) : "–"}</td>{[0, 1].map((i) => <Fragment key={i}><td>{top[i] ? CAUSES[top[i][0]] : "–"}</td><td>{top[i]?.[1] ?? "–"}</td></Fragment>)}</tr>
+          ); })}
+          <tr className="is-total" onClick={() => show("Calls received", rows)}><td><button className="mi-td-name">Total</button></td><td>{int(c.requests)}</td><td>{int(c.answered)}</td><td>{int(c.missed)}</td><td>{percent(c.rate)}</td><td />{[0, 1].map((i) => <Fragment key={i}><td>{roster && causes[i] ? causes[i].name : "–"}</td><td>{roster && causes[i] ? int(causes[i].n) : "–"}</td></Fragment>)}</tr>
+        </Table>
       </Card>
 
       {people.length ? <Card title="CDEs" sub="One missed call counts for every CDE who was free for it, so these columns add up to more than the total." className="mi-table-card cr-gap" end={<Save name="cdes-missed-calls" head={["CDE", "Store", "Shift", "Missed while free", "Missed while offline on shift", "Answered", "Days logged in", "Days with no login", "Average break (minutes)", "Planned break (minutes)"]} rows={() => people.map((p) => [p.name, p.store, `${clock(p.shift[0])} to ${clock(p.shift[1])}`, p.free, p.away, p.answered, p.days, p.noLogin, p.usualBreak === null ? "" : Math.round(p.usualBreak), p.plannedBreak || ""])} />}>
