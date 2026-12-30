@@ -1,6 +1,6 @@
 // Why a call was missed, worked out from the CDE roster (shifts, week offs, planned breaks, daily login log) and who was on a call at that moment.
 // The app's own reason comes first; the roster only explains it further. Names never live in this file: the roster is private data.
-import { NOT_ASSIGNED, NO_EXPERT, dayOf, hourName, hourOf, parts, peak, type Call, type Request } from "./domain";
+import { NOT_ASSIGNED, NO_EXPERT, dayOf, hourName, hourOf, parts, peak, type Booking, type Call, type Request } from "./domain";
 
 export type Break = { at: number; mins: number };
 /** One CDE. from and to are minutes after midnight, India time. off is the week off, 0 = Sunday. accounts are their names in the calling app. */
@@ -45,7 +45,7 @@ export const FIXABLE: Cause[] = ["free", "busy", "break", "away", "login", "off"
 const words = (s: string) => s.toLowerCase().replace(/kormangala/g, "koramangala").replace(/channell/g, "chanel").replace(/chanel\s*(9|nine)/g, "chanelnine").split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["store", "brand", "retail", "hsr", "the", "nagar", "private", "limited", "india", "electronics"].includes(w));
 export const account = (s: string) => s.toLowerCase().replace(/\(removed\)|\[.*?\]/g, "").replace(/^\s*epik\s+/, "").replace(/\s+/g, " ").trim();
 
-export type Desk = { rosterOf: (store: string, day: string) => Cde[]; nameOf: (expert: string) => string };
+export type Desk = { rosterOf: (store: string, day: string) => Cde[]; /** The roster itself puts this CDE on the store. */ placed: (c: Cde, store: string) => boolean; nameOf: (expert: string) => string };
 const NEAR = 7 * 86_400_000;
 /** Which CDEs take calls for a store on a day: where they answered within a week of it, and everyone the roster puts at that store. */
 export function desks(roster: Roster, answered: Call[]): Desk {
@@ -61,17 +61,18 @@ export function desks(roster: Roster, answered: Call[]): Desk {
   // Retail stores have another name in the calling app. The store where most of a CDE's calls came in gives the match.
   const alias = new Map<string, string>();
   for (const c of roster.cdes) { const n = [...(total.get(c.name) ?? [])].sort((a, b) => b[1] - a[1]), all = n.reduce((t, x) => t + x[1], 0); if (n[0] && n[0][1] >= 5 && n[0][1] / all > 0.5 && !alias.has(c.store)) alias.set(c.store, n[0][0]); }
+  const placed = (c: Cde, store: string) => { const want = words(store); return alias.get(c.store) === store || words(`${c.store} ${c.desk}`).some((w) => want.includes(w)); };
   const kept = new Map<string, Cde[]>();
   const rosterOf = (store: string, day: string) => {
     const id = `${day}|${store}`; let list = kept.get(id);
     if (!list) {
-      const want = words(store), at = Date.parse(day);
-      list = roster.cdes.filter((c) => alias.get(c.store) === store || words(`${c.store} ${c.desk}`).some((w) => want.includes(w)) || [...(done.get(c.name)?.get(store) ?? [])].some((d) => Math.abs(Date.parse(d) - at) <= NEAR));
+      const at = Date.parse(day);
+      list = roster.cdes.filter((c) => placed(c, store) || [...(done.get(c.name)?.get(store) ?? [])].some((d) => Math.abs(Date.parse(d) - at) <= NEAR));
       kept.set(id, list);
     }
     return list;
   };
-  return { rosterOf, nameOf };
+  return { rosterOf, placed, nameOf };
 }
 
 const IST = 5.5 * 3_600_000, RING = 20_000;
@@ -85,33 +86,58 @@ export const hadJoined = (roster: Roster, c: Cde, day: string) => !roster.log[da
 export const onShift = (c: Cde, minute: number) => minute >= c.from && minute < c.to;
 export const onBreak = (c: Cde, minute: number) => c.breaks.some((b) => minute >= b.at && minute < b.at + b.mins);
 
-/** Dreame and Ecovacs calls go to their own desk (about 95% of answered ones did), so only that desk is asked about. */
-function sameBrand(team: Cde[], product: string): Cde[] {
-  const brand = /dreame|ecovacs/i.exec(product)?.[0].toLowerCase(), mine = brand ? team.filter((c) => c.desk.toLowerCase().includes(brand)) : [];
-  return mine.length ? mine : team;
+/** Categories whose calls really do go to their own desk (84% to 100% of answered ones did). Air fryer and Ezylife calls are picked up by any desk, so they are not listed. */
+const DESKS: [desk: RegExp, product: RegExp][] = [
+  [/dreame/i, /dreame/i], [/ecovacs/i, /ecovacs/i], [/curapod/i, /curapod/i], [/dish ?washer/i, /dish ?washer/i], [/purifier/i, /air ?purifier/i],
+  [/mobile/i, /iphone|\bgalaxy [asmfz]|pixel|oneplus|redmi|\bpoco\b|\boppo (?!pad)|\bvivo\b|iqoo|\bmoto|realme|nothing phone|\b5g\b/i],
+];
+/** The CDEs who take this product's category. CDEs with no desk in the roster take everything. */
+function sameDesk(team: Cde[], product: string): Cde[] {
+  const own = DESKS.find(([, name]) => name.test(product))?.[0];
+  return own && team.some((c) => own.test(c.desk)) ? team.filter((c) => !c.desk || own.test(c.desk)) : team;
+}
+/** "Mobile (night)" → "Mobile". */
+export const category = (c: Cde) => c.desk.replace(/\s*\(.*/, "").trim().replace(/fryers$/i, "fryer");
+
+export const STATES = { free: "Free", instant: "On an instant call", booked: "On a booked call", call: "On a call", break: "On planned break", offline: "Offline", login: "Did not log in", off: "Week off" } as const;
+export type State = keyof typeof STATES;
+export type Why = { cause: Cause; /** The CDEs this is about. */ who: string[]; /** Every CDE on shift for this category, and what they were doing at that moment. */ team: { name: string; state: State }[]; /** Calls going on in this store at that moment whose CDE was not saved. */ unnamed: number };
+
+/** A booked call is in the call list too, under the same number, within 15 minutes of its slot. */
+const SLOT = 15 * 60_000;
+export function wasBooked(bookings: Booking[]): (c: Call) => boolean {
+  const by = new Map<string, number[]>();
+  for (const b of bookings) if (b.status === "Done") by.set(b.phone, [...(by.get(b.phone) ?? []), b.at]);
+  return (c) => (by.get(c.phone) ?? []).some((at) => Math.abs(c.at - at) <= SLOT);
 }
 
-export type Why = { cause: Cause; /** The CDEs this is about. */ who: string[] };
 /** Explains missed requests. Answered requests are left out of the map. */
-export function explain(rows: Request[], roster: Roster, answered: Call[]): Map<string, Why> {
-  const desk = desks(roster, answered), out = new Map<string, Why>(), talks = new Map<string, { from: number; to: number; who: string }[]>();
-  for (const c of answered) { const t = { from: c.at, to: c.at + RING + c.seconds * 1000, who: desk.nameOf(c.expert) }, list = talks.get(dayOf(c.at)); if (list) list.push({ ...t, who: t.who || `?${c.store}` }); else talks.set(dayOf(c.at), [{ ...t, who: t.who || `?${c.store}` }]); }
-  for (const r of rows) {
-    if (r.answered) continue;
-    out.set(r.id, one(r));
-  }
+export function explain(rows: Request[], roster: Roster, answered: Call[], bookings: Booking[] = []): Map<string, Why> {
+  type Talk = { from: number; to: number; who: string; booked: boolean };
+  const desk = desks(roster, answered), booked = wasBooked(bookings), out = new Map<string, Why>(), talks = new Map<string, Talk[]>();
+  for (const c of answered) { const day = dayOf(c.at), t = { from: c.at, to: c.at + RING + c.seconds * 1000, who: desk.nameOf(c.expert) || `?${c.store}`, booked: booked(c) }, list = talks.get(day); if (list) list.push(t); else talks.set(day, [t]); }
+  for (const r of rows) if (!r.answered) out.set(r.id, one(r));
   return out;
 
   function one(r: Request): Why {
-    const say = (cause: Cause, who: Cde[] = []): Why => ({ cause, who: who.map((c) => c.name) });
+    const at = r.missedAt ?? r.first, day = dayOf(at), minute = minuteOf(at), team = sameDesk(desk.rosterOf(r.store, day).filter((c) => hadJoined(roster, c, day)), r.product), online = r.reason !== NO_EXPERT && r.reason !== NOT_ASSIGNED;
+    const talking = (talks.get(day) ?? []).filter((t) => at >= t.from && at < t.to), named = new Map(talking.map((t) => [t.who, t])), unnamed = talking.filter((t) => t.who === `?${r.store}`).length;
+    const shift = team.filter((c) => onShift(c, minute)), work = shift.filter((c) => !isOff(roster, c, day)), here = work.filter((c) => logOf(roster, c, day)?.status !== "none");
+    const idle = here.filter((c) => !named.has(c.name)), ready = idle.filter((c) => !onBreak(c, minute)), queued = r.reason === "Waited too long in line", busy = here.length > 0 && idle.length <= unnamed;
+    const state = (c: Cde): State => {
+      const t = named.get(c.name);
+      if (t) return t.booked ? "booked" : "instant";
+      if (!work.includes(c)) return "off";
+      if (!here.includes(c)) return "login";
+      if (!ready.includes(c)) return "break";
+      // The app itself said everyone was busy, or no CDE was online.
+      return queued || busy ? "call" : online ? "free" : "offline";
+    };
+    const say = (cause: Cause, who: Cde[] = []): Why => ({ cause, who: who.map((c) => c.name), team: shift.map((c) => ({ name: c.name, state: state(c) })), unnamed });
     if (r.reason === "Store was closed") return say("closed");
     if (r.reason === "Failed") return say("failed");
-    const at = r.missedAt ?? r.first, day = dayOf(at), minute = minuteOf(at), team = sameBrand(desk.rosterOf(r.store, day).filter((c) => hadJoined(roster, c, day)), r.product), online = r.reason !== NO_EXPERT && r.reason !== NOT_ASSIGNED;
-    const talking = (talks.get(day) ?? []).filter((t) => at >= t.from && at < t.to), named = new Set(talking.map((t) => t.who)), unnamed = talking.filter((t) => t.who === `?${r.store}`).length;
-    if (r.reason === "Waited too long in line") return say("busy", team.filter((c) => named.has(c.name)));
+    if (queued) return say("busy", team.filter((c) => named.has(c.name)));
     if (!team.length) return say(r.reason === "Left before an answer" ? "left" : "roster");
-    const shift = team.filter((c) => onShift(c, minute)), work = shift.filter((c) => !isOff(roster, c, day)), here = work.filter((c) => logOf(roster, c, day)?.status !== "none");
-    const idle = here.filter((c) => !named.has(c.name)), ready = idle.filter((c) => !onBreak(c, minute)), busy = here.length > 0 && idle.length <= unnamed;
     if (!online) {
       if (!shift.length) return say("shift");
       if (!work.length) return say("off", shift);
@@ -125,16 +151,21 @@ export function explain(rows: Request[], roster: Roster, answered: Call[]): Map<
   }
 }
 
-export type HourRow = { hour: number; received: number; answered: number; missed: number; rate: number | null; /** CDEs on shift in this hour, on a usual day of the period. */ onShift: number; causes: Partial<Record<Cause, number>>; top: Cause | null };
-export function hourly(rows: Request[], why: Map<string, Why>, roster: Roster | null, days: string[], /** The CDEs to count on a day; everyone when left out. */ teamOn: (day: string) => Cde[] = () => roster?.cdes ?? []): HourRow[] {
-  const team = new Map(days.map((day) => [day, roster ? teamOn(day).filter((c) => hadJoined(roster, c, day) && !isOff(roster, c, day) && logOf(roster, c, day)?.status !== "none") : []]));
-  return Array.from({ length: 24 }, (_, hour) => {
-    const mine = rows.filter((r) => hourOf(r.first) === hour), answered = mine.filter((r) => r.answered).length, causes: Partial<Record<Cause, number>> = {};
-    for (const r of mine) { const w = why.get(r.id); if (w) causes[w.cause] = (causes[w.cause] ?? 0) + 1; }
-    const top = (Object.entries(causes) as [Cause, number][]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-    const staff = days.length ? days.reduce((t, day) => t + team.get(day)!.filter((c) => onShift(c, hour * 60 + 30)).length, 0) / days.length : 0;
-    return { hour, received: mine.length, answered, missed: mine.length - answered, rate: mine.length ? answered / mine.length : null, onShift: staff, causes, top };
-  });
+/** The four questions about one store in one hour: who was on it, was anyone on a planned break, was everyone on a call, and each missed call. */
+export type Duty = { name: string; category: string; /** False for CDEs of another store who only helped out here. */ placed: boolean; shift: [number, number]; /** Days of the period they worked this hour. */ days: number; /** Planned breaks that touch this hour. */ breaks: Break[]; /** What they were doing when a call was missed. */ states: Partial<Record<State, number>> };
+export type HourCell = { store: string; hour: number; /** Set when only one day is shown. */ day: string; days: number; rows: Request[]; missed: { r: Request; why: Why | null }[]; duty: Duty[]; /** Missed calls with at least one CDE on a planned break. */ onBreak: number; /** Missed calls with every CDE who was there on a call. */ allBusy: number; /** Missed calls with someone on an instant, booked or other call. */ instant: number; booked: number; other: number };
+const HERE: State[] = ["free", "instant", "booked", "call", "break", "offline"], TALKING: State[] = ["instant", "booked", "call"];
+export function hourCell(store: string, hour: number, all: Request[], why: Map<string, Why>, roster: Roster | null, desk: Desk | null, days: string[]): HourCell {
+  const rows = all.filter((r) => r.store === store && hourOf(r.first) === hour), missed = rows.filter((r) => !r.answered).sort((a, b) => b.first - a.first).map((r) => ({ r, why: why.get(r.id) ?? null })), duty = new Map<string, Duty>(), start = hour * 60;
+  if (roster && desk) {
+    const add = (c: Cde) => { const had = duty.get(c.name); if (had) return had; const d: Duty = { name: c.name, category: category(c), placed: desk.placed(c, store), shift: [c.from, c.to], days: 0, breaks: c.breaks.filter((b) => b.at < start + 60 && b.at + b.mins > start), states: {} }; duty.set(c.name, d); return d; };
+    for (const day of days) for (const c of desk.rosterOf(store, day)) if (hadJoined(roster, c, day) && c.from < start + 60 && c.to > start && !isOff(roster, c, day)) { const d = add(c); if (logOf(roster, c, day)?.status !== "none") d.days += 1; }
+    const by = new Map(roster.cdes.map((c) => [c.name, c]));
+    for (const { why: w } of missed) for (const t of w?.team ?? []) { const d = add(by.get(t.name)!); d.states[t.state] = (d.states[t.state] ?? 0) + 1; }
+  }
+  const some = (...states: State[]) => missed.filter((m) => m.why?.team.some((t) => states.includes(t.state))).length;
+  const allBusy = missed.filter(({ why: w }) => { const here = w?.team.filter((t) => HERE.includes(t.state)) ?? []; return here.length > 0 && here.every((t) => TALKING.includes(t.state)); }).length;
+  return { store, hour, day: days.length === 1 ? days[0] : "", days: days.length, rows, missed, duty: [...duty.values()].sort((a, b) => a.category.localeCompare(b.category) || a.shift[0] - b.shift[0] || a.name.localeCompare(b.name)), onBreak: some("break"), allBusy, instant: some("instant"), booked: some("booked"), other: some("call") };
 }
 
 export type CdeRow = { name: string; store: string; shift: [number, number]; days: number; noLogin: number; usualBreak: number | null; plannedBreak: number; answered: number; free: number; away: number };

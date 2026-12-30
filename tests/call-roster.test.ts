@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import ExcelJS from "exceljs";
-import { toRequests, type Call } from "../src/features/call-rate/domain";
-import { actions, explain, hourly, type Cde, type Roster } from "../src/features/call-rate/roster";
+import { toRequests, type Booking, type Call } from "../src/features/call-rate/domain";
+import { actions, desks, explain, hourCell, type Cde, type Roster } from "../src/features/call-rate/roster";
 import { readBreak, readRoster, readShift } from "../src/features/call-rate/roster-file";
 
 // Made-up people and stores. 2 Dec 2026 is a Wednesday.
@@ -38,9 +38,21 @@ describe("why a call was missed", () => {
     assert.deepEqual(off(roster([cde("Asha", { store: "Beta" })])), "roster");
   });
   it("asks only the brand's own desk", () => assert.deepEqual(cause(roster([cde("Asha", { desk: "Dreame (morning)" }), cde("Binu", { desk: "Ecovacs (morning)" })]), call("11:00", { product: "Dreame X50" })), ["free", "Asha"]));
-  it("adds up by hour", () => {
+  it("sends a phone to the mobile desk, and to CDEs with no desk", () => {
+    const team = [cde("Asha", { desk: "Mobile (morning)" }), cde("Binu", { desk: "Dishwasher (morning)" }), cde("Chitra")];
+    assert.deepEqual(cause(roster(team), call("11:00", { product: "Apple iPhone 17" })), ["free", "Asha", "Chitra"]);
+    assert.deepEqual(cause(roster(team), call("11:00", { product: "Some Air Fryer" })), ["free", "Asha", "Binu", "Chitra"]);
+  });
+  it("answers the questions behind one cell", () => {
+    const r = roster([cde("Asha"), cde("Binu", { breaks: [{ at: 660, mins: 15 }] }), cde("Dev", { from: 900, to: 1440 })], { Asha: log("in"), Binu: log("in"), Dev: log("in") });
+    const slot = talk("11:20", "Binu", 600), others = [talk("11:00", "Asha", 1500), slot], booked: Booking[] = [{ at: at("11:15"), phone: slot.phone, name: "", store: "Alpha Store", product: "", expert: "Binu", status: "Done" }];
+    const rows = toRequests([call("11:05"), call("11:22"), call("11:50"), ...others]), cell = hourCell("Alpha Store", 11, rows, explain(rows, r, others, booked), r, desks(r, others), ["2026-12-02"]);
+    like(cell, { onBreak: 1, allBusy: 1, instant: 2, booked: 1, other: 0 });
+    assert.deepEqual([cell.rows.length, cell.missed.length], [5, 3]);
+    assert.deepEqual(cell.duty.map((d) => [d.name, d.days, d.breaks.length, d.states]), [["Asha", 1, 0, { free: 1, instant: 2 }], ["Binu", 1, 1, { free: 1, booked: 1, break: 1 }]]);
+  });
+  it("adds up what to do", () => {
     const rows = toRequests([call("11:00"), call("11:30"), talk("11:40", "Asha", 60)]), r = roster([cde("Asha")], { Asha: log("in") }), why = explain(rows, r, []);
-    like(hourly(rows, why, r, ["2026-12-02"])[11], { received: 3, answered: 1, missed: 2, onShift: 1, causes: { free: 2 }, top: "free" });
     like(actions(rows, why)[0], { cause: "free", n: 2 });
   });
 });

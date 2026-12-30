@@ -5,14 +5,14 @@ import { useMemo, useState } from "react";
 import { Block, Lines, Rank, SidePanel, type Bit } from "@/features/market/side-panel";
 import { ADVICE, byDay, byHour, count, csv, findings, hasNumber, hourName, hourOf, dayOf, int, lasted, parts, percent, phoneOf, when, type Booking, type Part, type Person, type Request, type Slot } from "../domain";
 
-import { CAUSES, CAUSE_INFO, type Cause } from "../roster";
+import { CAUSES, CAUSE_INFO, type Cause, type HourCell } from "../roster";
 
 // What opens when any number on the call page is tapped: a group of requests broken down, or one person.
 
 const INFO = new Map((Object.keys(CAUSES) as Cause[]).map((k) => [CAUSES[k] as string, CAUSE_INFO[k]]));
 
 export type Kind = "requests" | "calls" | "bookings";
-export type View = { title: string; rows: Request[]; kind: Kind } | { phone: string };
+export type View = { title: string; rows: Request[]; kind: Kind } | { phone: string } | { cell: HourCell };
 const WORDS: Record<Kind, { one: string; many: string; yes: string }> = {
   requests: { one: "request", many: "requests", yes: "answered" }, calls: { one: "call", many: "calls", yes: "answered" }, bookings: { one: "booked call", many: "booked calls", yes: "took place" },
 };

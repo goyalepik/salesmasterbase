@@ -7,6 +7,7 @@ import { EpikLogo } from "@/features/brand/epik-logo";
 import { NO_EXPERT, NOT_ASSIGNED, TEAM_STORES, bookingRows, byDay, byHour, callBacks, callRows, count, dayOf, experts, groups, hasNumber, hourOf, int, lasted, percent, phoneOf, reasons, toRebook, when, type Booking, type Call, type Group, type Request } from "../domain";
 import type { Roster } from "../roster";
 import { Card, FIRST, Table } from "./bits";
+import { CellPanel } from "./cell";
 import { Hourly } from "./hourly";
 import { Bars, PersonPanel, Save, SlicePanel, Split, dayName, slotHour, type Kind, type View } from "./slice";
 
@@ -53,6 +54,8 @@ export function CallRateApp({ data: whole }: { data: Data }) {
   const fProducts = (onlyNobody ? nobody : products).filter((g) => hit(g.name, ...g.stores)), fLost = rebook.filter((r) => hit(r.phone, r.name, ...r.slots.flatMap((b) => [b.product, b.store])));
   const readAt = when(now), cockpitAt = when(Date.parse(data.cockpitAt)), noExpert = why.filter((r) => r.name === NO_EXPERT || r.name === NOT_ASSIGNED).reduce((t, r) => t + r.n, 0);
 
+  const period = PERIODS.find(([d]) => d === days)![0] ? `Last ${PERIODS.find(([d]) => d === days)![1]}` : "Whole period";
+
   return (
     <div className="mi pd cr">
       <header className="mi-nav">
@@ -94,7 +97,7 @@ export function CallRateApp({ data: whole }: { data: Data }) {
             </div>
           ) : null}
 
-          {tab === "hours" ? <Hourly rows={rows} answered={whole.answered} roster={whole.roster} show={show} /> : null}
+          {tab === "hours" ? <Hourly rows={rows} answered={whole.answered} bookings={whole.bookings} roster={whole.roster} show={show} openCell={(cell) => open({ cell })} /> : null}
 
           {tab === "people" ? (
             <Card title={`${int(fPeople.length)} people to call back`} sub={`Their last request was missed and nobody has spoken to them since.${noNumber ? ` ${int(noNumber)} more have no phone number in PostHog.` : ""}`} className="mi-table-card" end={<div className="cr-tools"><div className="mi-seg" role="radiogroup" aria-label="Sort"><button role="radio" aria-checked={byTaps} onClick={() => setByTaps(true)}>Most taps</button><button role="radio" aria-checked={!byTaps} onClick={() => setByTaps(false)}>Newest</button></div><Save name="call-back-list" head={["Phone", "Name", "Products", "Stores", "Taps", "Missed requests", "Last tried", "Why missed", "Reached anyone before", "Booked for"]} rows={() => fPeople.map((p) => [phoneOf(p.phone), p.name, p.products.join("; "), p.stores.join("; "), p.taps, p.missed, when(p.last), p.reason, p.spokeBefore ? "Yes" : "No", p.booking ? when(p.booking.at) : ""])} /></div>}>
@@ -140,7 +143,9 @@ export function CallRateApp({ data: whole }: { data: Data }) {
       </main>
       {!view ? null : "phone" in view
         ? <PersonPanel phone={view.phone} requests={whole.requests} bookings={whole.bookings} now={now} people={people} names={names} close={close} back={views.length > 1 ? back : undefined} />
-        : <SlicePanel key={`${views.length}:${view.title}`} view={view} people={people} names={names} period={PERIODS.find(([d]) => d === days)![0] ? `Last ${PERIODS.find(([d]) => d === days)![1]}` : "Whole period"} all={all} open={open} close={close} back={views.length > 1 ? back : undefined} />}
+        : "cell" in view
+          ? <CellPanel key={`${view.cell.store}:${view.cell.hour}`} cell={view.cell} names={names} period={view.cell.day ? dayName(view.cell.day) : period} showAll={() => show(`${view.cell.store}, ${slotHour(String(view.cell.hour))} to ${slotHour(String(view.cell.hour + 1))}`, view.cell.rows)} person={(phone) => open({ phone })} close={close} back={views.length > 1 ? back : undefined} />
+        : <SlicePanel key={`${views.length}:${view.title}`} view={view} people={people} names={names} period={period} all={all} open={open} close={close} back={views.length > 1 ? back : undefined} />}
     </div>
   );
 }

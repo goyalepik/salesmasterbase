@@ -1,10 +1,10 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { Fragment, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { saveRosterAction } from "@/app/actions/call-roster";
-import { byHour, count, dayOf, hourName, hourOf, int, percent, reasons, type Call, type Request } from "../domain";
-import { CAUSES, CAUSE_INFO, FIXABLE, actions, cdeRows, desks, explain, hourly, type Cause, type Roster } from "../roster";
+import { byHour, count, dayOf, groups, hourName, hourOf, int, percent, reasons, type Booking, type Call, type Request } from "../domain";
+import { CAUSES, CAUSE_INFO, FIXABLE, actions, cdeRows, desks, explain, hourCell, type Cause, type HourCell, type Roster } from "../roster";
 import { Card, Table } from "./bits";
 import { Bars, Save, dayName, slotHour, type Kind } from "./slice";
 
@@ -13,21 +13,26 @@ const none = () => undefined;
 const span = (h: number) => `${hourName(h)} to ${hourName(h + 1)}`;
 const clock = (m: number) => hourName(Math.floor(m / 60));
 
+const Pair = ({ received, missed, label, open }: { received: number; missed: number; label: string; open: () => void }) => <button className="cr-pair" onClick={open} aria-label={`${label}: ${received} received, ${missed} missed. Open`}>{int(received)}<i>/</i><b className={missed ? "" : "is-none"}>{int(missed)}</b></button>;
+
 /** Calls received and missed in each hour of the day, why each was missed, and what to do about it. */
-export function Hourly({ rows: period, answered, roster, show }: { rows: Request[]; answered: Call[]; roster: Roster | null; show: (title: string, rows: Request[], kind?: Kind) => void }) {
+export function Hourly({ rows: period, answered, bookings, roster, show, openCell }: { rows: Request[]; answered: Call[]; bookings: Booking[]; roster: Roster | null; show: (title: string, rows: Request[], kind?: Kind) => void; openCell: (cell: HourCell) => void }) {
   const [day, setDay] = useState(""), [store, setStore] = useState(""), [note, setNote] = useState<{ ok: boolean; message: string } | null>(null), [busy, start] = useTransition();
   const logged = useMemo(() => Object.keys(roster?.log ?? {}).sort(), [roster]);
   // Before the login log starts nobody knows who was working, so those days are left out.
   const covered = useMemo(() => (logged.length ? period.filter((r) => dayOf(r.first) >= logged[0]) : period), [period, logged]);
   const allDays = useMemo(() => [...new Set(covered.map((r) => dayOf(r.first)))].sort().reverse(), [covered]), picked = allDays.includes(day) ? day : "";
   const stores = useMemo(() => [...new Set(covered.map((r) => r.store))].filter(Boolean).sort(), [covered]), shop = stores.includes(store) ? store : "";
-  const why = useMemo(() => (roster ? explain(covered, roster, answered) : new Map()), [covered, roster, answered]);
+  const why = useMemo(() => (roster ? explain(covered, roster, answered, bookings) : new Map()), [covered, roster, answered, bookings]);
   const rows = useMemo(() => covered.filter((r) => (!picked || dayOf(r.first) === picked) && (!shop || r.store === shop)).map((r) => { const w = why.get(r.id); return w ? { ...r, reason: CAUSES[w.cause as Cause], who: w.who } : r; }), [covered, why, picked, shop]);
   const days = useMemo(() => (picked ? [picked] : allDays), [picked, allDays]);
-  const hours = useMemo(() => { const desk = roster && shop ? desks(roster, answered) : null; return hourly(rows, why, roster, days, desk ? (d) => desk.rosterOf(shop, d) : undefined).filter((h) => h.received); }, [rows, why, roster, days, shop, answered]);
+  const desk = useMemo(() => (roster ? desks(roster, answered) : null), [roster, answered]);
+  /** Store → hour → received and missed. */
+  const grid = useMemo(() => { const m = new Map<string, Map<number, { received: number; missed: number }>>(); for (const r of rows) { const line = m.get(r.store) ?? new Map(), h = hourOf(r.first), x = line.get(h) ?? { received: 0, missed: 0 }; x.received += 1; if (!r.answered) x.missed += 1; line.set(h, x); m.set(r.store, line); } return m; }, [rows]);
   const people = useMemo(() => (roster ? cdeRows(roster, rows, why, shop ? answered.filter((c) => c.store === shop) : answered, days).filter((c) => c.free || c.away || (!shop && (c.answered || c.noLogin))) : []), [roster, rows, why, answered, days, shop]);
   const todo = useMemo(() => actions(rows, why), [rows, why]);
   const c = count(rows), missed = rows.filter((r) => !r.answered), causes = reasons(rows), max = Math.max(1, ...causes.map((r) => r.n)), ours = missed.filter((r) => FIXABLE.includes(LABEL[r.reason]));
+  const hours = byHour(rows).map((s) => ({ hour: Number(s.key), received: s.answered + s.missed, missed: s.missed })).filter((h) => h.received), lines = groups(rows, "store").sort((a, b) => b.requests - a.requests);
   const worst = [...hours].sort((a, b) => b.missed - a.missed)[0], at = (h: number) => rows.filter((r) => hourOf(r.first) === h);
   const upload = (file: File | undefined) => { if (!file) return; const form = new FormData(); form.set("file", file); start(async () => setNote(await saveRosterAction(form))); };
   const send = <label className="cr-save cr-file"><Upload size={13} />{busy ? "Reading…" : roster ? "Update roster" : "Add roster"}<input type="file" accept=".xlsx" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} /></label>;
@@ -53,13 +58,14 @@ export function Hourly({ rows: period, answered, roster, show }: { rows: Request
 
       {todo.length ? <Card title="What to do" sub="Biggest first. Tap one to see the calls behind it." className="cr-gap"><ul className="cr-todo cr-acts">{todo.map((t) => <li key={t.cause}><button onClick={() => show(CAUSES[t.cause], missed.filter((r) => r.reason === CAUSES[t.cause]))}><b>{int(t.n)}</b><span>{t.todo}<small>{t.where}</small></span></button></li>)}</ul></Card> : null}
 
-      <Card title="Hour by hour" sub="Tap an hour for its calls. The Excel file has every reason in its own column." className="mi-table-card cr-gap cr-grid" end={<Save name={`calls-by-hour${picked ? `-${picked}` : ""}`} head={["Hour", "Received", "Answered", "Missed", "Open call rate", "CDEs working (average)", ...Object.values(CAUSES)]} rows={() => hours.map((h) => [span(h.hour), h.received, h.answered, h.missed, percent(h.rate), h.onShift.toFixed(1), ...(Object.keys(CAUSES) as Cause[]).map((k) => h.causes[k] ?? 0)])} />}>
-        <Table head={["Hour", "Received", "Answered", "Missed", "Open call rate", "CDEs working", "Main reason", "Calls", "Second reason", "Calls"]} total={0} more setMore={none}>
-          {hours.map((h) => { const top = (Object.entries(h.causes) as [Cause, number][]).sort((a, b) => b[1] - a[1]); return (
-            <tr key={h.hour} onClick={() => show(span(h.hour), at(h.hour))}><td><button className="mi-td-name">{span(h.hour)}</button></td><td>{int(h.received)}</td><td>{int(h.answered)}</td><td>{int(h.missed)}</td><td>{percent(h.rate)}</td><td>{roster ? h.onShift.toFixed(days.length > 1 && h.onShift ? 1 : 0) : "–"}</td>{[0, 1].map((i) => <Fragment key={i}><td>{top[i] ? CAUSES[top[i][0]] : "–"}</td><td>{top[i]?.[1] ?? "–"}</td></Fragment>)}</tr>
-          ); })}
-          <tr className="is-total" onClick={() => show("Calls received", rows)}><td><button className="mi-td-name">Total</button></td><td>{int(c.requests)}</td><td>{int(c.answered)}</td><td>{int(c.missed)}</td><td>{percent(c.rate)}</td><td />{[0, 1].map((i) => <Fragment key={i}><td>{roster && causes[i] ? causes[i].name : "–"}</td><td>{roster && causes[i] ? int(causes[i].n) : "–"}</td></Fragment>)}</tr>
-        </Table>
+      <Card title="Store by hour" sub="Calls received / missed. Tap a cell to see who was on it, breaks, and who was on a call." className="mi-table-card cr-gap cr-grid" end={<Save name={`calls-by-store-and-hour${picked ? `-${picked}` : ""}`} head={["Store", "Hour", "Received", "Missed", ...Object.values(CAUSES)]} rows={() => lines.flatMap((l) => hours.filter((h) => grid.get(l.name)?.has(h.hour)).map((h) => { const x = grid.get(l.name)!.get(h.hour)!, mine = rows.filter((r) => r.store === l.name && hourOf(r.first) === h.hour); return [l.name, span(h.hour), x.received, x.missed, ...(Object.keys(CAUSES) as Cause[]).map((k) => mine.filter((r) => why.get(r.id)?.cause === k).length)]; }))} />}>
+        <div className="mi-table-wrap"><table className="mi-table">
+          <thead><tr><th scope="col">Store</th>{hours.map((h) => <th key={h.hour} scope="col">{hourName(h.hour)}</th>)}<th scope="col">Total</th></tr></thead>
+          <tbody>
+            {lines.map((l) => <tr key={l.name}><th scope="row">{l.name}</th>{hours.map((h) => { const x = grid.get(l.name)?.get(h.hour); return <td key={h.hour}>{x ? <Pair {...x} label={`${l.name}, ${span(h.hour)}`} open={() => openCell(hourCell(l.name, h.hour, rows, why, roster, desk, days))} /> : null}</td>; })}<td><Pair received={l.requests} missed={l.missed} label={`${l.name}, all hours`} open={() => show(l.name, rows.filter((r) => r.store === l.name))} /></td></tr>)}
+            <tr className="is-total"><th scope="row">Total</th>{hours.map((h) => <td key={h.hour}><Pair received={h.received} missed={h.missed} label={`All stores, ${span(h.hour)}`} open={() => show(span(h.hour), at(h.hour))} /></td>)}<td><Pair received={c.requests} missed={c.missed} label="All stores, all hours" open={() => show("Calls received", rows)} /></td></tr>
+          </tbody>
+        </table></div>
       </Card>
 
       {people.length ? <Card title="CDEs" sub="One missed call counts for every CDE who was free for it, so these columns add up to more than the total." className="mi-table-card cr-gap" end={<Save name="cdes-missed-calls" head={["CDE", "Store", "Shift", "Missed while free", "Missed while offline on shift", "Answered", "Days logged in", "Days with no login", "Average break (minutes)", "Planned break (minutes)"]} rows={() => people.map((p) => [p.name, p.store, `${clock(p.shift[0])} to ${clock(p.shift[1])}`, p.free, p.away, p.answered, p.days, p.noLogin, p.usualBreak === null ? "" : Math.round(p.usualBreak), p.plannedBreak || ""])} />}>
