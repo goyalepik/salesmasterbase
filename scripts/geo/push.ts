@@ -7,7 +7,7 @@
 
 import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
-import { GEO_FILE, newestLocalGeo, uploadGeo } from "../../src/features/geo/storage";
+import { geoFile, newestLocalGeo, uploadGeo } from "../../src/features/geo/storage";
 import { readEnv } from "../../src/lib/env";
 
 async function main() {
@@ -19,8 +19,8 @@ async function main() {
   const parsed = JSON.parse(json) as { month?: string; states?: unknown[]; cities?: unknown[] };
   if (!parsed.month || !Array.isArray(parsed.states) || !Array.isArray(parsed.cities)) throw new Error(`${file} does not look like a Sales Map snapshot.`);
   const db = createClient(env.supabaseUrl, env.serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  await uploadGeo(db, json);
-  console.log(`Uploaded ${parsed.month} as ${GEO_FILE}: ${parsed.states.length} states, ${parsed.cities.length} cities (${Math.round(json.length / 1024)} KB).`);
+  await uploadGeo(db, json, geoFile(parsed.month));
+  console.log(`Uploaded ${parsed.month} as ${geoFile(parsed.month)}: ${parsed.states.length} states, ${parsed.cities.length} cities (${Math.round(json.length / 1024)} KB).`);
 }
 
 main().catch((error) => {

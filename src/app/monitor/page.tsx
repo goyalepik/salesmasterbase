@@ -13,13 +13,13 @@ const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["nor
 export const metadata: Metadata = { title: "Intelligent Sales Monitoring · EPIK" };
 export const dynamic = "force-dynamic";
 
-// Intelligent Sales Monitoring: November 2026 for founders and investors. Admins and the guest code: it holds margins, costs and EBITDA.
+// Intelligent Sales Monitoring: month by month for founders and investors. Admins and the guest code: it holds margins, costs and EBITDA.
 export default async function MonitorPage() {
   if (!(await canOpenGuestPage("/monitor"))) return <FoundersOnly title="Intelligent Sales Monitoring" />;
-  const { snap, problem } = await loadIsm();
+  const { snaps, problem } = await loadIsm();
   return (
     <div className={`${sans.variable} ${mono.variable} ${serif.variable}`}>
-      {snap ? <IsmApp snap={snap} /> : (
+      {snaps.length ? <IsmApp snaps={snaps} /> : (
         <div className="ism"><div className="ism-missing"><h1>Intelligent Sales Monitoring</h1><p>{problem}</p></div></div>
       )}
     </div>

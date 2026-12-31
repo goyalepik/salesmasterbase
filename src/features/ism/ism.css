@@ -294,3 +294,20 @@
   .ism-splash { display: none; }
   .ism.is-intro .ism-kpis, .ism.is-intro .ism-panel, .ism.is-intro .ism-plot b i { animation: none; }
 }
+/* Month switch, and how a month compares with the one before. */
+.ism-months { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.ism-months button { height: 22px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.ism-months button:hover { color: var(--ink); }
+.ism-months button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.ism-change { font-size: 11.5px; font-style: normal; color: var(--muted); white-space: nowrap; }
+.ism-change.is-up { color: #0a7a3d; }
+.ism-change.is-down { color: #b3261e; }
+.ism-against { margin-top: 12px; }
+@media (max-width: 640px) {
+  .ism-legend, .ism-we { display: none; }
+  .ism-panel { min-width: 0; }
+  .ism-panel-head { height: auto; min-height: 40px; padding: 8px 14px; flex-wrap: wrap; }
+  .ism-panel-head h2, .ism-panel-head > span { white-space: normal; text-align: left; }
+  .ism-target { grid-template-columns: 110px minmax(0, 1fr) 48px; gap: 10px; }
+  .ism-target > small { grid-column: 1 / -1; }
+}

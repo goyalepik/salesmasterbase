@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import Link from "next/link";
 import { X } from "lucide-react";
 import { EpikLogo } from "@/features/brand/epik-logo";
-import { applyFilter, daily, groupBy, pnl, totals, trends, waterfall, type Filter, type FilterKey, type Group, type Line, type Snapshot } from "../domain";
+import { applyFilter, daily, groupBy, hasPnl, lastDay, monthKey, pnl, sameDays, totals, trends, waterfall, type Filter, type FilterKey, type Group, type Line, type Snapshot } from "../domain";
 import { dayLabel, int, money, pct, rupees, weekday } from "./fmt";
 
 const TABS = [
@@ -19,21 +19,25 @@ type Tab = (typeof TABS)[number]["id"];
 
 const FILTER_NAMES: Record<FilterKey, string> = { cat: "Category", hub: "Hub", channel: "Channel", poc: "Seller", brand: "Brand" };
 
-export function IsmApp({ snap }: { snap: Snapshot }) {
+export function IsmApp({ snaps }: { snaps: Snapshot[] }) {
+  const [month, setMonth] = useState(snaps[0].month);
+  const at = Math.max(0, snaps.findIndex((s) => s.month === month)), snap = snaps[at], before = snaps[at + 1] ?? null;
   const [tab, setTab] = useState<Tab>("overview");
   const [filter, setFilter] = useState<Filter>({});
   const ls = useMemo(() => applyFilter(snap.lines, filter), [snap.lines, filter]);
+  const until = useMemo(() => lastDay(snap), [snap]);
+  const old = useMemo(() => (before ? applyFilter(sameDays(before, until), filter) : null), [before, until, filter]);
   const whole = Object.keys(filter).length === 0;
   const t = useMemo(() => totals(ls), [ls]);
   const pick = (key: FilterKey, value: string) => setFilter((f) => (f[key] === value ? omit(f, key) : { ...f, [key]: value }));
-  const ctx: Ctx = { snap, ls, t, whole, pick, filter };
+  const ctx: Ctx = { snap, ls, t, whole, pick, filter, old, oldName: before?.month.split(" ")[0] ?? "" };
   // The opening animation (welcome screen, then the cards rise in) runs once per visit, not on every tab switch.
   const [intro, setIntro] = useState(true);
   useEffect(() => { const id = setTimeout(() => setIntro(false), 3400); return () => clearTimeout(id); }, []);
 
   return (
     <div className={`ism${intro ? " is-intro" : ""}`}>
-      <Splash />
+      <Splash month={snaps[0].month} />
       <div className="ism-page">
         <header className="ism-head">
           <div className="ism-top">
@@ -43,8 +47,9 @@ export function IsmApp({ snap }: { snap: Snapshot }) {
             </Link>
             <span className="ism-slash" aria-hidden>/</span>
             <span className="ism-crumb">Intelligent Sales Monitoring</span>
-            <span className="ism-badge is-strong">{snap.month}</span>
+            <span className="ism-months" role="group" aria-label="Month">{[...snaps].reverse().map((s) => <button key={s.month} type="button" aria-pressed={s === snap} onClick={() => { setMonth(s.month); setFilter({}); }}>{s.month}</button>)}</span>
             <span className="ism-top-right">
+              <span className="ism-badge">Sales up to {dayLabel(until)}</span>
               <span className="ism-badge"><i className="ism-dot" />Snapshot {dayLabel(snap.builtAt.slice(0, 10))}</span>
               <span className="ism-badge">{int(t.lines)} lines</span>
             </span>
@@ -66,7 +71,7 @@ export function IsmApp({ snap }: { snap: Snapshot }) {
           </div>
         </header>
 
-        <Kpis t={t} ls={ls} />
+        <Kpis {...ctx} until={until} />
 
         <main className="ism-body">
           {tab === "overview" ? <Overview {...ctx} /> : null}
@@ -78,7 +83,7 @@ export function IsmApp({ snap }: { snap: Snapshot }) {
         </main>
 
         <footer className="ism-foot">
-          <span>Source: Sales Masterbase, November 2026 (Sales Tracker, finance P&L, CDE targets). NMV includes GST; margin is net of discounts and cost of goods.</span>
+          <span>Source: Sales Masterbase, {snap.month}. Cancelled, not confirmed and refunded orders are left out. NMV includes GST; margin is net of discounts and cost of goods.{snap.notFilled ? ` On ${int(snap.notFilled)} lines finance has not filled yet, NMV is the link price.` : ""}</span>
           <span>Snapshot {snap.builtAt.replace("T", " ")}</span>
         </footer>
       </div>
@@ -86,7 +91,7 @@ export function IsmApp({ snap }: { snap: Snapshot }) {
   );
 }
 
-type Ctx = { snap: Snapshot; ls: Line[]; t: ReturnType<typeof totals>; whole: boolean; pick: (k: FilterKey, v: string) => void; filter: Filter };
+type Ctx = { snap: Snapshot; ls: Line[]; t: ReturnType<typeof totals>; whole: boolean; pick: (k: FilterKey, v: string) => void; filter: Filter; /** The same days of the month before, with the same filter. */ old: Line[] | null; oldName: string };
 
 function omit(f: Filter, k: FilterKey): Filter {
   const next = { ...f };
@@ -96,15 +101,23 @@ function omit(f: Filter, k: FilterKey): Filter {
 
 /* ---------- headline numbers ---------- */
 
-function Kpis({ t, ls }: { t: ReturnType<typeof totals>; ls: Line[] }) {
-  const tr = trends(ls);
+/** "−40% on November", or nothing without a month before. */
+function Change({ now, was, name }: { now: number; was: number | null | undefined; name: string }) {
+  if (!was) return null;
+  const d = Math.round((now / was - 1) * 100);
+  return <em className={`ism-change${d < 0 ? " is-down" : d > 0 ? " is-up" : ""}`}>{d > 0 ? "+" : d < 0 ? "−" : ""}{Math.abs(d)}%{name ? ` on ${name}` : ""}</em>;
+}
+
+function Kpis({ t, ls, snap, old, oldName, until }: Ctx & { until: string }) {
+  const tr = trends(ls, monthKey(snap), until);
+  const o = useMemo(() => (old ? totals(old) : null), [old]);
   const items = [
-    { label: "Net sales (NMV)", value: money(t.nmv), sub: `${money(t.nmvEx)} before GST`, line: tr.nmv, hint: "7-day average per day", zero: true },
-    { label: "GMV at list price", value: money(t.gmv), sub: `${pct(t.discPct, 1)} given as discount`, line: tr.gmv, hint: "7-day average per day", zero: true },
-    { label: "Orders", value: int(t.orders), sub: `${int(t.units)} units`, line: tr.orders, hint: "7-day average per day", zero: true },
-    { label: "Average order", value: money(t.aov), sub: "NMV per order", line: tr.aov, hint: "over the last 7 days", zero: false },
-    { label: "Net margin", value: pct(t.nmPct, 1), sub: `${money(t.nm)} after cost of goods`, line: tr.margin, hint: "over the last 7 days", zero: false },
-    { label: "Customers", value: int(t.customers), sub: `${int(t.newCustomers)} new · ${int(t.repeatCustomers)} returning`, line: tr.customers, hint: "customers so far", zero: true },
+    { label: "Net sales (NMV)", value: money(t.nmv), sub: `${money(t.nmvEx)} before GST`, now: t.nmv, was: o?.nmv, line: tr.nmv, hint: "7-day average per day", zero: true },
+    { label: "GMV at list price", value: money(t.gmv), sub: `${pct(t.discPct, 1)} given as discount`, now: t.gmv, was: o?.gmv, line: tr.gmv, hint: "7-day average per day", zero: true },
+    { label: "Orders", value: int(t.orders), sub: `${int(t.units)} units`, now: t.orders, was: o?.orders, line: tr.orders, hint: "7-day average per day", zero: true },
+    { label: "Average order", value: money(t.aov), sub: "NMV per order", now: t.aov, was: o?.aov, line: tr.aov, hint: "over the last 7 days", zero: false },
+    { label: "Net margin", value: t.nmPct == null ? "Not yet" : pct(t.nmPct, 1), sub: t.nmPct == null ? `cost known for ${int(t.lines - t.uncosted)} of ${int(t.lines)} lines` : `${money(t.nm)} after cost of goods`, now: 0, was: null, line: t.nmPct == null ? [] : tr.margin, hint: "over the last 7 days", zero: false },
+    { label: "Customers", value: int(t.customers), sub: `${int(t.newCustomers)} new · ${int(t.repeatCustomers)} returning`, now: t.customers, was: o?.customers, line: tr.customers, hint: "customers so far", zero: true },
   ];
   return (
     <section className="ism-kpis" aria-label="Headline numbers">
@@ -113,14 +126,15 @@ function Kpis({ t, ls }: { t: ReturnType<typeof totals>; ls: Line[] }) {
           <span className="ism-label">{k.label}</span>
           <strong>{k.value}</strong>
           <small>{k.sub}</small>
-          <Spark values={k.line} hint={k.hint} zero={k.zero} />
+          <Change now={k.now} was={k.was} name={oldName} />
+          {k.line.length ? <Spark values={k.line} hint={`1 to ${dayLabel(until)}: ${k.hint}`} zero={k.zero} /> : null}
         </div>
       ))}
     </section>
   );
 }
 
-/** A thin trend line for a headline tile, 1 to 30 November. Hover it for what it shows. */
+/** A thin trend line for a headline tile. Hover it for what it shows. */
 function Spark({ values, hint, zero }: { values: number[]; hint: string; zero: boolean }) {
   const W = 160, H = 28;
   const hi = Math.max(...values);
@@ -128,7 +142,7 @@ function Spark({ values, hint, zero }: { values: number[]; hint: string; zero: b
   const y = (v: number) => H - 2 - ((v - lo) / (hi - lo || 1)) * (H - 5);
   const d = values.map((v, i) => `${i ? "L" : "M"}${((i / Math.max(1, values.length - 1)) * W).toFixed(1)},${y(v).toFixed(1)}`).join("");
   return (
-    <span className="ism-spark" title={`1 to 30 Nov: ${hint}`}>
+    <span className="ism-spark" title={hint}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
         <path d={`${d}L${W},${H}L0,${H}Z`} className="ism-spark-fill" />
         <path d={d} className="ism-spark-line" vectorEffect="non-scaling-stroke" />
@@ -147,6 +161,8 @@ function Panel({ title, sub, aside, span, children, className = "" }: { title: s
     </section>
   );
 }
+
+const marginNote = (g: Group) => (g.nmPct == null ? ` · ${int(g.orders)} orders` : ` · margin ${pct(g.nmPct, 1)}`);
 
 /** Ranked rows with a share bar. Click a row to filter everything by it. */
 function Ranked({ rows, onPick, active, max = 8, note, fit = false }: { rows: Group[]; onPick?: (k: string) => void; active?: string; max?: number; note?: (g: Group) => string; fit?: boolean }) {
@@ -209,10 +225,10 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 
 /* ---------- tabs ---------- */
 
-function Overview({ ls, t, pick, filter }: Ctx) {
+function Overview({ snap, ls, t, pick, filter }: Ctx) {
   const [hover, setHover] = useState<number | null>(null);
   if (!t.lines) return <p className="ism-empty">Nothing matches this filter.</p>;
-  const days = daily(ls);
+  const days = daily(ls, monthKey(snap));
   const bestI = days.reduce((a, d, i) => (d.nmv > days[a].nmv ? i : a), 0);
   const live = days.filter((d) => d.nmv > 0).length || 1;
   const h = hover == null ? null : days[hover];
@@ -226,7 +242,7 @@ function Overview({ ls, t, pick, filter }: Ctx) {
       <Panel title="Net sales per day" sub={sub} aside={<Legend />} span={12} className={`is-daily${h ? " is-hovering" : ""}`}>
         <DailyChart days={days} best={bestI} hover={hover} onHover={setHover} />
       </Panel>
-      <Panel title="Category" sub="Share of net sales" span={4}><Ranked rows={groupBy(ls, (l) => l.cat)} onPick={(k) => pick("cat", k)} active={filter.cat} max={8} fit note={(g) => `${pct(g.share)} · margin ${pct(g.nmPct, 1)}`} /></Panel>
+      <Panel title="Category" sub="Share of net sales" span={4}><Ranked rows={groupBy(ls, (l) => l.cat)} onPick={(k) => pick("cat", k)} active={filter.cat} max={8} fit note={(g) => `${pct(g.share)}${marginNote(g)}`} /></Panel>
       <Panel title="How the sale came in" sub="Channel" span={4}><Ranked rows={groupBy(ls, (l) => l.channel)} onPick={(k) => pick("channel", k)} active={filter.channel} max={8} fit note={(g) => `${pct(g.share)} · ${money(g.aov)} each`} /></Panel>
       <Panel title="Hub" sub="Where the seller sits" span={4}><Ranked rows={groupBy(ls, (l) => l.hub)} onPick={(k) => pick("hub", k)} active={filter.hub} max={8} fit note={(g) => `${pct(g.share)} · ${int(g.orders)} orders`} /></Panel>
     </div>
@@ -278,7 +294,7 @@ function DailyChart({ days, best, hover, onHover }: { days: Array<{ day: string;
 }
 
 /** The welcome screen: a second of "We are EPIK", then it lifts away. Click to skip. */
-function Splash() {
+function Splash({ month }: { month: string }) {
   const [gone, setGone] = useState(false);
   if (gone) return null;
   return (
@@ -288,13 +304,13 @@ function Splash() {
         <p className="ism-splash-kicker">Welcome to EPIK Sales Intelligence</p>
         <h1 className="ism-splash-we">We are <em>EPIK</em></h1>
         <span className="ism-splash-rule" />
-        <p className="ism-splash-month">November 2026</p>
+        <p className="ism-splash-month">{month}</p>
       </div>
     </div>
   );
 }
 
-function Pnl({ t, whole, snap }: Ctx) {
+function Pnl({ t, whole, snap, old, oldName }: Ctx) {
   const steps = pnl(t, snap.finance, whole);
   const bars = waterfall(steps);
   const lo = Math.min(0, ...bars.map((b) => Math.min(b.from, b.to)));
@@ -303,10 +319,10 @@ function Pnl({ t, whole, snap }: Ctx) {
   const f = snap.finance;
   const orders = Math.max(1, t.orders);
   const fin = (k: string) => f[k] ?? 0;
-  const ebitda = steps[steps.length - 1];
+  const ebitda = steps[steps.length - 1], closed = hasPnl(f), short = snap.month.split(" ")[0], o = old ? totals(old) : null;
   return (
     <div className="ism-grid ism-grid-1">
-      <Panel title="From list price to EBITDA" sub={whole ? "Sales lines from the orders; costs below net margin from finance's November P&L" : "For this filter, down to net margin (costs are only known for the whole month)"} span={7}>
+      <Panel title={closed ? "From list price to EBITDA" : t.nmPct == null ? "From list price to net revenue" : "From list price to net margin"} sub={!closed ? `Finance has not closed ${short} yet` : whole ? `Sales lines from the orders; costs below net margin from finance's ${short} P&L` : "For this filter, down to net margin (costs are only known for the whole month)"} span={7}>
         <div className="ism-fall">
           {bars.map((b) => (
             <div key={b.label} className={`ism-fall-row is-${b.kind}${b.value < 0 && b.kind === "total" ? " is-neg" : ""}`}>
@@ -320,24 +336,31 @@ function Pnl({ t, whole, snap }: Ctx) {
             </div>
           ))}
         </div>
+        {t.nmPct == null ? <p className="ism-small">Margin and EBITDA come later: the sheet has the cost of goods for {int(t.lines - t.uncosted)} of {int(t.lines)} lines{closed ? "" : ` and no ${short} P&L`}.</p> : null}
       </Panel>
       <Panel title="Per order" sub="Unit economics" span={5}>
         <div className="ism-stats">
           <Stat label="Net sales" value={rupees(t.nmv / orders)} sub="incl. GST" />
           <Stat label="Discount" value={rupees(t.disc / orders)} sub={`${pct(t.discPct, 1)} of list`} />
-          <Stat label="Net margin" value={rupees(t.nm / orders)} sub={`${pct(t.nmPct, 1)} of net revenue`} />
-          {whole ? <Stat label="CDE and hub cost" value={rupees((fin("Demo Partner Cost-Existing") + fin("Hub Cost") + fin("Outward Logistics")) / orders)} sub="partners, hubs, delivery" /> : null}
-          {whole ? <Stat label="Demos booked" value={int(fin("Demos Booked"))} sub={`${int(fin("Demos Completed"))} done · ${pct(fin("Demos Completed") / Math.max(1, fin("Demos Booked")))} show-up`} /> : null}
-          {whole ? <Stat label="Demo to order" value={pct(fin("Conversion rate/Unq Order"))} sub="finance's November rate" /> : null}
+          {t.nmPct == null ? <Stat label="Units" value={(t.units / orders).toFixed(1)} sub="per order line" /> : <Stat label="Net margin" value={rupees(t.nm / orders)} sub={`${pct(t.nmPct, 1)} of net revenue`} />}
+          {whole && closed ? <Stat label="CDE and hub cost" value={rupees((fin("Demo Partner Cost-Existing") + fin("Hub Cost") + fin("Outward Logistics")) / orders)} sub="partners, hubs, delivery" /> : null}
+          {whole && closed ? <Stat label="Demos booked" value={int(fin("Demos Booked"))} sub={`${int(fin("Demos Completed"))} done · ${pct(fin("Demos Completed") / Math.max(1, fin("Demos Booked")))} show-up`} /> : null}
+          {whole && closed ? <Stat label="Demo to order" value={pct(fin("Conversion rate/Unq Order"))} sub={`finance's ${snap.month.split(" ")[0]} rate`} /> : null}
         </div>
-        {whole ? (
+        {o ? <Against rows={[["GMV", t.gmv, o.gmv], ["Discounts", t.disc, o.disc], ["GST", t.gst, o.gst], ["Net revenue", t.nmvEx, o.nmvEx]]} now={short} was={oldName} /> : null}
+        {whole && closed ? (
           <p className="ism-small">
-            EBITDA {money(ebitda.value)} on these order lines. Finance closed November at {money(fin("EBIDTA"))} on {money(fin("SUM of NMV Value (Inc GST)"))} NMV; the gap is orders cancelled or not confirmed after the close.
+            EBITDA {money(ebitda.value)} on these order lines. Finance closed {short} at {money(fin("EBIDTA"))} on {money(fin("SUM of NMV Value (Inc GST)"))} NMV; the gap is orders cancelled or not confirmed after the close.
           </p>
         ) : null}
       </Panel>
     </div>
   );
+}
+
+/** Two months side by side. */
+function Against({ rows, now, was }: { rows: [string, number, number][]; now: string; was: string }) {
+  return <table className="ism-table ism-against"><thead><tr><th>Same days</th><th>{now}</th><th>{was}</th><th>Change</th></tr></thead><tbody>{rows.map(([name, a, b]) => <tr key={name}><td>{name}</td><td>{money(a)}</td><td>{money(b)}</td><td>{b ? <Change now={a} was={b} name="" /> : "new"}</td></tr>)}</tbody></table>;
 }
 
 function Categories({ ls, pick, filter }: Ctx) {
@@ -360,7 +383,7 @@ function Categories({ ls, pick, filter }: Ctx) {
           </table>
         </div>
       </Panel>
-      <Panel title="Brands" sub="Top by net sales" span={3}><Ranked rows={groupBy(ls, (l) => l.brand)} onPick={(k) => pick("brand", k)} active={filter.brand} max={8} note={(g) => `${pct(g.share)} · margin ${pct(g.nmPct, 1)}`} /></Panel>
+      <Panel title="Brands" sub="Top by net sales" span={3}><Ranked rows={groupBy(ls, (l) => l.brand)} onPick={(k) => pick("brand", k)} active={filter.brand} max={8} note={(g) => `${pct(g.share)}${marginNote(g)}`} /></Panel>
       <Panel title="Best-selling products" sub="By net sales" span={3}>
         <ol className="ism-products">
           {products.slice(0, 8).map((p) => <li key={p.key}><span title={p.key}>{p.key}</span><b>{money(p.nmv)}</b><small>{int(p.units)} units · {money(p.nmv / Math.max(1, p.units))} each</small></li>)}
@@ -370,14 +393,30 @@ function Categories({ ls, pick, filter }: Ctx) {
   );
 }
 
-function Team({ ls, snap, pick, filter }: Ctx) {
+function Team({ ls, snap, pick, filter, old, oldName }: Ctx) {
   const byPoc = new Map(groupBy(ls, (l) => l.poc).map((g) => [g.key, g]));
   const rows = snap.cdeTargets.filter((c) => c.target > 0).map((c) => ({ ...c, nmv: byPoc.get(c.name)?.nmv ?? 0, orders: byPoc.get(c.name)?.orders ?? 0 })).sort((a, b) => b.nmv / b.target - a.nmv / a.target);
   const sellers = groupBy(ls, (l) => l.poc).filter((g) => g.key !== "Website");
-  const hit = rows.filter((r) => r.nmv >= r.target).length;
+  const hit = rows.filter((r) => r.nmv >= r.target).length, short = snap.month.split(" ")[0];
+  const then = new Map(groupBy(old ?? [], (l) => l.poc).map((g) => [g.key, g.nmv]));
+  const both = [...new Set([...byPoc.keys(), ...then.keys()])].filter((k) => k !== "Website" && k !== "Not set").map((name) => ({ name, now: byPoc.get(name)?.nmv ?? 0, was: then.get(name) ?? 0 })).sort((a, b) => b.now - a.now || b.was - a.was);
+  const top = Math.max(1, ...both.map((r) => Math.max(r.now, r.was)));
   return (
     <div className="ism-grid ism-grid-1">
-      <Panel title="CDEs against target" sub={`${hit} of ${rows.length} beat their November target · the line marks 100%`} span={7}>
+      {!rows.length ? (
+        <Panel title={old ? `${short} against ${oldName}` : "Sellers"} sub={`The sheet has no ${short} targets yet${old ? ` · the line marks ${oldName}, same days` : ""}`} span={7}>
+          <div className="ism-targets">
+            {both.map((r) => (
+              <button key={r.name} type="button" className={`ism-target${filter.poc === r.name ? " is-on" : ""}`} onClick={() => pick("poc", r.name)}>
+                <span className="ism-target-name">{r.name}</span>
+                <span className="ism-target-track"><i style={{ width: `${(r.now / top) * 100}%` }} className={r.now >= r.was ? "is-hit" : ""} />{r.was ? <em style={{ left: `${(r.was / top) * 100}%` }} /> : null}</span>
+                <b>{r.was ? `${r.now >= r.was ? "+" : "−"}${Math.abs(Math.round((r.now / r.was - 1) * 100))}%` : "new"}</b>
+                <small>{money(r.now)}{old ? `, was ${money(r.was)}` : ""}</small>
+              </button>
+            ))}
+          </div>
+        </Panel>
+      ) : <Panel title="CDEs against target" sub={`${hit} of ${rows.length} beat their ${short} target · the line marks 100%`} span={7}>
         <div className="ism-targets">
           {rows.map((r) => {
             const a = r.nmv / r.target;
@@ -391,8 +430,8 @@ function Team({ ls, snap, pick, filter }: Ctx) {
             );
           })}
         </div>
-      </Panel>
-      <Panel title="Top sellers" sub="Net sales, website orders left out" span={5}><Ranked rows={sellers} onPick={(k) => pick("poc", k)} active={filter.poc} max={9} note={(g) => `${int(g.orders)} orders · ${money(g.aov)} each · margin ${pct(g.nmPct, 1)}`} /></Panel>
+      </Panel>}
+      <Panel title="Top sellers" sub="Net sales, website orders left out" span={5}><Ranked rows={sellers} onPick={(k) => pick("poc", k)} active={filter.poc} max={9} note={(g) => `${int(g.orders)} orders · ${money(g.aov)} each${g.nmPct == null ? "" : marginNote(g)}`} /></Panel>
     </div>
   );
 }
@@ -411,8 +450,8 @@ function Customers({ ls, t, whole, snap, pick, filter }: Ctx) {
         <div className="ism-stats is-two">
           <Stat label="Spend per customer" value={money(t.nmv / Math.max(1, t.customers))} sub="NMV incl. GST" />
           <Stat label="Closed after a follow-up" value={pct(t.nmv ? follow / t.nmv : null)} sub="of net sales" />
-          {whole ? <Stat label="Demos booked" value={int(f["Demos Booked"] ?? 0)} sub={`${int(f["Demos Completed"] ?? 0)} completed`} /> : null}
-          {whole ? <Stat label="Demo to order" value={pct(f["Conversion rate/Unq Order"])} sub="finance's November rate" /> : null}
+          {whole && closed ? <Stat label="Demos booked" value={int(f["Demos Booked"] ?? 0)} sub={`${int(f["Demos Completed"] ?? 0)} completed`} /> : null}
+          {whole && closed ? <Stat label="Demo to order" value={pct(f["Conversion rate/Unq Order"])} sub={`finance's ${snap.month.split(" ")[0]} rate`} /> : null}
         </div>
       </Panel>
       <Panel title="Channels" sub="Click a row to filter" span={8}>

@@ -50,7 +50,8 @@ const cityId = (c: { name: string; state: string }) => `${c.name}|${c.state}`;
 // Rounded so the server and the browser write the same numbers.
 const q = (n: number) => Math.round(n * 100) / 100;
 
-export function GeoApp({ snap }: { snap: GeoSnapshot }) {
+export function GeoApp({ snaps }: { snaps: GeoSnapshot[] }) {
+  const [month, setMonth] = useState(snaps[0].month), snap = snaps.find((s) => s.month === month) ?? snaps[0];
   const [tab, setTab] = useState<Tab>("map");
   const [metric, setMetric] = useState<Metric>("nmv");
   const [sel, setSel] = useState<Sel>(null);
@@ -72,7 +73,7 @@ export function GeoApp({ snap }: { snap: GeoSnapshot }) {
   const openCity = useCallback((c: CityRow) => { setSel({ kind: "city", name: c.name, state: c.state }); setTab("map"); }, []);
   const openState = useCallback((name: string) => { setSel({ kind: "state", name }); setTab("map"); }, []);
 
-  const mapNoun = snap.noAddress?.orders ? `${snap.noAddress.orders} orders (${lakhs(snap.noAddress.nmv)}) have no delivery address and are not on the map.` : "";
+  const mapNoun = snap.noAddress?.orders ? `${snap.noAddress.orders} ${snap.noAddress.orders === 1 ? "order" : "orders"} (${lakhs(snap.noAddress.nmv)}) with no delivery address ${snap.noAddress.orders === 1 ? "is" : "are"} not on the map.` : "";
 
   return (
     <div className="geo">
@@ -80,7 +81,7 @@ export function GeoApp({ snap }: { snap: GeoSnapshot }) {
         <div className="geo-brand">
           <Link href="/" className="geo-home" aria-label="EPIK home">EPIK</Link>
           <span className="geo-title">Sales Map</span>
-          <span className="geo-month">{snap.month}</span>
+          {snaps.length > 1 ? <div className="geo-seg is-small" role="group" aria-label="Month">{snaps.map((s) => <button key={s.month} className={s === snap ? "is-on" : ""} aria-pressed={s === snap} onClick={() => { setMonth(s.month); setSel(null); }}>{s.month.slice(0, 3)}</button>)}</div> : <span className="geo-month">{snap.month}</span>}
         </div>
         <nav className="geo-tabs" aria-label="Views">
           {([["map", "Map"], ["mix", "What sells where"]] as [Tab, string][]).map(([id, label]) => (

@@ -72,7 +72,7 @@ export const WORKSPACES: Workspace[] = [
   {
     id: "monitor",
     title: "Intelligent Sales Monitoring",
-    description: "Sales, margin and team, till November.",
+    description: "Sales, margin and team, November and December.",
     brief: ["List price to EBITDA", "Category, channel, hub and CDE", "Click anything to look closer"],
     accent: "#0b2a6f",
     href: "/monitor",

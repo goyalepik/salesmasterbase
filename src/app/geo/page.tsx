@@ -14,10 +14,10 @@ export const dynamic = "force-dynamic";
 // Sales Map: where in India the month's sales came from, by state and city. Founders, admins and the guest code.
 export default async function GeoPage() {
   if (!(await canOpenGuestPage("/geo"))) return <FoundersOnly title="Sales Map" />;
-  const { snap, problem } = await loadGeo();
+  const { snaps, problem } = await loadGeo();
   return (
     <div className={sans.variable}>
-      {snap ? <GeoApp snap={snap} /> : (
+      {snaps.length ? <GeoApp snaps={snaps} /> : (
         <div className="geo"><div className="geo-missing"><h1>Sales Map</h1><p>{problem}</p></div></div>
       )}
     </div>
